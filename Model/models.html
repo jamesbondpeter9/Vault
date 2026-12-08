@@ -388,6 +388,36 @@
             .filter-btn, .mondrian-nav-box, button, a { -webkit-tap-highlight-color: transparent; }
         }
 
+
+
+        /* Mobile-only browser defaults. Existing desktop styles and functionality remain unchanged. */
+        @media screen and (max-width: 600px) {
+            html,
+            body {
+                background-color: rgb(0, 0, 0) !important;
+                font-family: "Open Sans", sans-serif !important;
+                font-size: 14px !important;
+                font-weight: 400 !important;
+                font-style: normal !important;
+                letter-spacing: 0.2px !important;
+                line-height: 14px !important;
+                text-size-adjust: 100%;
+                -webkit-text-size-adjust: 100%;
+            }
+
+            body {
+                display: block;
+                position: relative;
+                width: 100%;
+                min-width: 320px;
+                min-height: 100%;
+                height: auto;
+                margin: 0;
+                padding: 0;
+                border: none;
+                overflow-x: hidden;
+            }
+        }
     </style>
 </head>
 <body>
