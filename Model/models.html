@@ -77,7 +77,7 @@
 
             .models-grid { 
                 grid-template-columns: minmax(0, 1fr) !important; 
-                grid-auto-rows: 320px !important;
+                grid-auto-rows: 360px !important;
                 gap: 4px !important;
                 margin-top: 0.5px !important;
                 width: 100vw !important;
@@ -129,10 +129,8 @@
                 object-fit: cover !important;
                 display: block;
                 border-radius: 12px !important;
-                filter: contrast(1.0) saturate(1.25) !important;
-                image-rendering: high-dpi;
-                image-rendering: -webkit-optimize-contrast;
-                image-rendering: crisp-edges;
+                filter: none !important;
+                image-rendering: auto !important;
                 -webkit-transform: translateZ(0);
                 transform: translateZ(0);
                 will-change: transform;
