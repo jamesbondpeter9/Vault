@@ -77,7 +77,7 @@
 
             .models-grid { 
                 grid-template-columns: minmax(0, 1fr) !important; 
-                grid-auto-rows: 500px !important;
+                grid-auto-rows: 550px !important;
                 gap: 4px !important;
                 margin-top: 0.5px !important;
                 width: 100vw !important;
@@ -129,7 +129,7 @@
                 object-fit: cover !important;
                 display: block;
                 border-radius: 12px !important;
-                filter: contrast(1.05) saturate(1.1) !important;
+                filter: contrast(1) !important;
                 image-rendering: high-dpi !important;
                 image-rendering: -webkit-optimize-contrast !important;
                 -webkit-transform: translateZ(0);
@@ -536,7 +536,7 @@
                     <div class="mondrian-thumb" onclick="openAlbums('${encodeURIComponent(model.name)}')">
                         <button type="button" class="update-thumb-btn" onclick="event.stopPropagation(); openUpdateThumbModal(${model.originalIndex})" title="Update thumbnail">+</button>
                         <button type="button" class="delete-btn" onclick="event.stopPropagation(); openDeleteModal(${model.originalIndex})" title="Delete model">&times;</button>
-                        ${model.thumbnail ? `<img src="${model.thumbnail}" alt="${model.name}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#888;">No Photo</div>'}
+                        ${model.thumbnail ? `<img src="${model.thumbnail}" alt="${model.name}" decoding="async">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#888;">No Photo</div>'}
                         <div style="position: absolute; bottom: 0; left: 0; width: 100%; padding: 14px 16px; font-weight: 700; font-size: 0.85rem; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.9); z-index: 5;">${model.name}</div>
                     </div>`;
                 grid.appendChild(card);
