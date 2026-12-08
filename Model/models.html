@@ -292,6 +292,102 @@
             opacity: 0; transition: opacity 0.2s ease; z-index: 20; 
         }
         .mondrian-thumb:hover .delete-btn { opacity: 1; }
+    
+
+        /* Mobile-only presentation improvements. Existing desktop styles and behavior remain unchanged. */
+        @media screen and (max-width: 600px) {
+            html { -webkit-text-size-adjust: 100%; }
+            body { overflow-x: hidden; }
+            .site-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+                padding-left: max(12px, env(safe-area-inset-left)) !important;
+                padding-right: max(12px, env(safe-area-inset-right)) !important;
+                padding-bottom: max(20px, env(safe-area-inset-bottom)) !important;
+            }
+            .nav-bar-compact {
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                gap: 8px !important;
+                margin-bottom: 16px !important;
+            }
+            .mondrian-nav-box {
+                min-height: 46px !important;
+                height: auto !important;
+                padding: 10px 8px !important;
+                font-size: .78rem !important;
+                text-align: center;
+                overflow-wrap: anywhere;
+            }
+            .filter-bar {
+                display: flex !important;
+                flex-wrap: nowrap !important;
+                justify-content: flex-start !important;
+                gap: 8px !important;
+                max-width: 100%;
+                overflow-x: auto !important;
+                overflow-y: hidden;
+                padding: 2px 0 10px !important;
+                margin-bottom: 16px !important;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: thin;
+            }
+            .filter-btn { flex: 0 0 auto; min-height: 40px; padding: 9px 13px !important; }
+            .models-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                grid-auto-rows: minmax(220px, auto) !important;
+                gap: 8px !important;
+            }
+            .models-grid > * { min-width: 0; }
+            .models-grid img { max-width: 100%; }
+            .pagination, .pagination-container {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: center;
+                gap: 8px;
+                max-width: 100%;
+            }
+            .pagination button, .pagination-container button {
+                min-width: 40px;
+                min-height: 40px;
+                padding: 8px 12px;
+            }
+            .modal, [id$="Modal"] {
+                box-sizing: border-box;
+                padding: 12px !important;
+                padding-top: max(12px, env(safe-area-inset-top)) !important;
+                padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+            }
+            .modal-content, .modal-box, .modal-container {
+                box-sizing: border-box;
+                width: 100% !important;
+                max-width: 100% !important;
+                max-height: calc(100dvh - 24px) !important;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+            }
+            input, select, textarea, button { font-size: 16px; }
+            input, select, textarea { max-width: 100%; box-sizing: border-box; }
+            button, a { touch-action: manipulation; }
+        }
+
+        @media screen and (max-width: 360px) {
+            .models-grid { grid-template-columns: minmax(0, 1fr) !important; }
+            .mondrian-nav-box { font-size: .74rem !important; }
+        }
+
+        @media screen and (max-width: 600px) and (orientation: landscape) {
+            .models-grid { grid-auto-rows: minmax(190px, auto) !important; }
+            .modal-content, .modal-box, .modal-container {
+                max-height: calc(100dvh - 16px) !important;
+            }
+        }
+
+        @media (hover: none) and (pointer: coarse) {
+            .filter-btn, .mondrian-nav-box, button, a { -webkit-tap-highlight-color: transparent; }
+        }
+
     </style>
 </head>
 <body>
