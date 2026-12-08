@@ -76,9 +76,9 @@
             }
 
             .models-grid { 
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important; 
-                grid-auto-rows: auto !important;
-                gap: 2px !important;
+                grid-template-columns: minmax(0, 1fr) !important; 
+                grid-auto-rows: 320px !important;
+                gap: 4px !important;
                 margin-top: 0.5px !important;
                 width: 100vw !important;
                 position: relative !important;
@@ -94,7 +94,7 @@
             .mondrian-card.square {
                 grid-column: span 1 !important;
                 grid-row: span 1 !important;
-                height: auto !important;
+                height: 100% !important;
                 aspect-ratio: auto !important;
                 border-radius: 12px !important;
                 border: 1px solid rgba(212, 175, 55, 0.4) !important;
@@ -110,8 +110,8 @@
                 box-shadow: 0 0 20px rgba(212, 175, 55, 0.15) !important;
             }
             .mondrian-thumb {
-                aspect-ratio: 20 / 9 !important;
-                height: auto !important;
+                aspect-ratio: auto !important;
+                height: 100% !important;
                 width: 100% !important;
                 will-change: transform;
                 border-radius: 12px !important;
@@ -188,6 +188,23 @@
                 background: rgba(212, 175, 55, 0.35) !important;
                 color: #fff !important;
                 border-color: rgba(212, 175, 55, 0.9) !important;
+            }
+
+            /* Compact bottom page jump buttons on mobile */
+            #paginationBar {
+                gap: 6px !important;
+                margin-top: 16px !important;
+                margin-bottom: 20px !important;
+                padding: 0 8px !important;
+            }
+            #paginationBar .filter-btn {
+                width: auto !important;
+                padding: 5px 10px !important;
+                font-size: 0.72rem !important;
+                border-radius: 6px !important;
+            }
+            #paginationBar span {
+                font-size: 0.72rem !important;
             }
 
             /* Remove bottom navigation bar completely on mobile */
