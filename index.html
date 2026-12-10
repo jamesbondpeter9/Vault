@@ -78,7 +78,15 @@
             } 
         }
         @media(max-width: 500px) { 
-            /* One thumbnail per horizontal row on mobile with 1px left/right edge gap */
+            /* One thumbnail per horizontal row on mobile with exact 1px left/right display edge gap */
+            .site-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                padding-left: 0 !important;
+                padding-right: 0 !important;
+                margin-left: 0 !important;
+                margin-right: 0 !important;
+            }
             .home-grid { 
                 display: grid !important;
                 grid-template-columns: minmax(0, 1fr) !important;
@@ -86,9 +94,10 @@
                 grid-auto-flow: row !important;
                 gap: 8px !important;
                 padding: 0 1px !important;
-                width: 100vw !important;
-                max-width: 100vw !important;
-                box-sizing: border-box;
+                margin: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
             } 
         }
 
@@ -133,9 +142,9 @@
             .mondrian-card.square {
                 grid-column: 1 / -1 !important;
                 grid-row: auto !important;
-                width: calc(100vw - 2px) !important;
-                margin-left: auto !important;
-                margin-right: auto !important;
+                width: 100% !important;
+                margin-left: 0 !important;
+                margin-right: 0 !important;
                 height: auto !important;
                 aspect-ratio: 28 / 17 !important;
                 border-radius: 12px !important;
