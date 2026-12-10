@@ -30,10 +30,10 @@
                 grid-template-columns: repeat(6, minmax(0, 1fr));
                 gap: 2px;
                 margin-bottom: 20px;
-                max-width: calc(100% - 2px) !important;
-                width: calc(100% - 2px) !important;
-                margin-left: 1px !important;
-                margin-right: 1px !important;
+                max-width: calc(100% - 1px) !important;
+                width: calc(100% - 1px) !important;
+                margin-left: 0.5px !important;
+                margin-right: 0.5px !important;
                 padding-left: 0 !important;
                 padding-right: 0 !important;
                 box-sizing: border-box !important;
@@ -82,7 +82,7 @@
             } 
         }
         @media(max-width: 500px) { 
-            /* One thumbnail per horizontal row on mobile with exact 1px left/right display edge gap */
+            /* One thumbnail per horizontal row on mobile with 0.5px left/right display edge gap */
             html, body {
                 overflow-x: hidden !important;
                 max-width: 100% !important;
@@ -102,7 +102,7 @@
                 grid-auto-rows: auto !important;
                 grid-auto-flow: row !important;
                 gap: 8px !important;
-                padding: 0 1px !important;
+                padding: 0 0.5px !important;
                 margin: 0 !important;
                 width: 100% !important;
                 max-width: 100% !important;
@@ -150,7 +150,7 @@
                 display: flex !important;
                 flex-direction: column !important;
                 gap: 5px !important;
-                padding: 0 1px !important;
+                padding: 0 0.5px !important;
                 margin: 0 !important;
                 width: 100% !important;
                 max-width: 100% !important;
