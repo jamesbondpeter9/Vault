@@ -79,15 +79,9 @@
         }
         @media(max-width: 500px) { 
             /* One thumbnail per horizontal row on mobile with exact 1px left/right display edge gap */
-            html,
-            body {
-                overflow-x: hidden !important;
-                max-width: 100vw !important;
-            }
             .site-container {
                 width: 100% !important;
                 max-width: 100% !important;
-                overflow-x: hidden !important;
                 padding-left: 0 !important;
                 padding-right: 0 !important;
                 margin-left: 0 !important;
@@ -142,13 +136,6 @@
 
         /* Mobile section */
         @media(max-width: 500px) {
-            .site-container {
-                width: 100% !important;
-                max-width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
-            }
-
             .vault-grid {
                 display: flex !important;
                 flex-direction: column !important;
