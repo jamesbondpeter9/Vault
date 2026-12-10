@@ -251,6 +251,17 @@
             }
         }
 
+        /* Mobile-browser-only original resolution quality rendering for inner model thumbnails */
+        html.mobile-browser-active .mondrian-thumb img {
+            image-rendering: -webkit-optimize-contrast !important;
+            image-rendering: high-dpi !important;
+            image-rendering: crisp-edges !important;
+            -webkit-backface-visibility: hidden !important;
+            backface-visibility: hidden !important;
+            -webkit-transform: translateZ(0) !important;
+            transform: translateZ(0) !important;
+        }
+
         /* Hide mobile add button on desktop */
         .mobile-add-btn {
             display: none;
@@ -309,6 +320,69 @@
         }
         .mondrian-thumb:hover .delete-btn { opacity: 1; }
     </style>
+
+    <!-- Mobile Browser Detection for Original Resolution Thumbnail Quality -->
+    <script>
+        (function () {
+            const MOBILE_UA_REGEX = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|CriOS|FxiOS|EdgiOS/i;
+            const MOBILE_MQ = '(max-width: 500px)';
+            const COARSE_MQ = '(pointer: coarse)';
+            let rafId = null;
+
+            function isMobileBrowser() {
+                const uaDataMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
+                const uaMobile = MOBILE_UA_REGEX.test(navigator.userAgent || '');
+                const hasCoarsePointer = typeof window.matchMedia === 'function' && window.matchMedia(COARSE_MQ).matches;
+                const hasTouch = (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+                const isSmallViewport = typeof window.matchMedia === 'function'
+                    ? window.matchMedia(MOBILE_MQ).matches
+                    : (window.innerWidth <= 500);
+                return uaDataMobile || uaMobile || (isSmallViewport && (hasCoarsePointer || hasTouch));
+            }
+
+            function applyMobileQualityMode() {
+                rafId = null;
+                const mobile = isMobileBrowser();
+                const root = document.documentElement;
+                if (mobile) {
+                    root.classList.add('mobile-browser-active');
+                    root.setAttribute('data-mobile-browser', 'true');
+                    document.querySelectorAll('.mondrian-thumb img').forEach((img) => {
+                        img.setAttribute('decoding', 'sync');
+                        img.setAttribute('loading', 'eager');
+                    });
+                } else {
+                    root.classList.remove('mobile-browser-active');
+                    root.setAttribute('data-mobile-browser', 'false');
+                }
+            }
+
+            function scheduleMobileQualityMode() {
+                if (rafId !== null) return;
+                rafId = (window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); })(applyMobileQualityMode);
+            }
+
+            applyMobileQualityMode();
+
+            if (typeof window.matchMedia === 'function') {
+                const mqMobile = window.matchMedia(MOBILE_MQ);
+                const mqCoarse = window.matchMedia(COARSE_MQ);
+                if (typeof mqMobile.addEventListener === 'function') {
+                    mqMobile.addEventListener('change', scheduleMobileQualityMode);
+                    mqCoarse.addEventListener('change', scheduleMobileQualityMode);
+                } else if (typeof mqMobile.addListener === 'function') {
+                    mqMobile.addListener(scheduleMobileQualityMode);
+                    mqCoarse.addListener(scheduleMobileQualityMode);
+                }
+            }
+
+            window.addEventListener('resize', scheduleMobileQualityMode, { passive: true });
+            window.addEventListener('orientationchange', scheduleMobileQualityMode, { passive: true });
+            window.addEventListener('pageshow', scheduleMobileQualityMode, { passive: true });
+            window.isMobileBrowser = isMobileBrowser;
+            window.applyMobileQualityMode = applyMobileQualityMode;
+        })();
+    </script>
 </head>
 <body>
     <div class="site-container">
@@ -531,16 +605,22 @@
                 const card = document.createElement('div');
                 const shape = model.shape || (model.originalIndex % 2 === 0 ? 'portrait' : 'landscape');
                 card.className = `mondrian-card ${shape}`;
+                const mobileActive = typeof window.isMobileBrowser === 'function' && window.isMobileBrowser();
+                const imgDecoding = mobileActive ? 'sync' : 'async';
 
                 card.innerHTML = `
                     <div class="mondrian-thumb" onclick="openAlbums('${encodeURIComponent(model.name)}')">
                         <button type="button" class="update-thumb-btn" onclick="event.stopPropagation(); openUpdateThumbModal(${model.originalIndex})" title="Update thumbnail">+</button>
                         <button type="button" class="delete-btn" onclick="event.stopPropagation(); openDeleteModal(${model.originalIndex})" title="Delete model">&times;</button>
-                        ${model.thumbnail ? `<img src="${model.thumbnail}" alt="${model.name}" decoding="async">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#888;">No Photo</div>'}
+                        ${model.thumbnail ? `<img src="${model.thumbnail}" alt="${model.name}" decoding="${imgDecoding}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#888;">No Photo</div>'}
                         <div style="position: absolute; bottom: 0; left: 0; width: 100%; padding: 14px 16px; font-weight: 700; font-size: 0.85rem; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.9); z-index: 5;">${model.name}</div>
                     </div>`;
                 grid.appendChild(card);
             });
+
+            if (typeof window.applyMobileQualityMode === 'function') {
+                window.applyMobileQualityMode();
+            }
 
             paginationBar.innerHTML = '';
             if (totalPages > 1) {
