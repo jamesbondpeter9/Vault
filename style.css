@@ -195,3 +195,55 @@ div[id*="Modal"] > .control-panel {
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
 }
+
+/* Mobile-only edge-to-edge stretch with 0.5px left/right display gap */
+@media (max-width: 500px) {
+    html, body {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        overflow-x: hidden !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    .site-container {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+    }
+
+    .nav-bar-compact {
+        width: calc(100% - 1px) !important;
+        max-width: calc(100% - 1px) !important;
+        margin-left: 0.5px !important;
+        margin-right: 0.5px !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
+
+    .mondrian-nav-card,
+    .mondrian-nav-box {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    .home-grid,
+    .vault-grid {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-left: 0.5px !important;
+        padding-right: 0.5px !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+    }
+
+    .mondrian-card {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+    }
+}
