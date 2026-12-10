@@ -215,7 +215,7 @@
                 height: 100% !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                filter: contrast(1.0) saturate(1.25) !important;
+                filter: brightness(1) contrast(1.0) saturate(1.25) !important;
                 image-rendering: -webkit-optimize-contrast;
                 image-rendering: high-dpi;
             }
@@ -255,6 +255,11 @@
             .mobile-hide-nav {
                 display: block;
             }
+        }
+
+        /* Robust mobile-browser-only original thumbnail brightness */
+        html.mobile-browser-active .mondrian-thumb img {
+            filter: brightness(1) !important;
         }
 
         .mondrian-thumb {
@@ -333,6 +338,71 @@
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
     </style>
+
+    <!-- Smooth Mobile Browser Detection & Thumbnail Brightness Guard -->
+    <script>
+        (function () {
+            const MOBILE_UA_REGEX = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|CriOS|FxiOS|EdgiOS/i;
+            const MOBILE_MQ = '(max-width: 500px)';
+            const COARSE_MQ = '(pointer: coarse)';
+            let rafId = null;
+
+            function detectMobileBrowser() {
+                const uaDataMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
+                const uaMobile = MOBILE_UA_REGEX.test(navigator.userAgent || '');
+                const hasCoarsePointer = typeof window.matchMedia === 'function' && window.matchMedia(COARSE_MQ).matches;
+                const hasTouch = (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+                const isSmallViewport = typeof window.matchMedia === 'function'
+                    ? window.matchMedia(MOBILE_MQ).matches
+                    : (window.innerWidth <= 500);
+
+                // Mobile browser if explicitly mobile UA/ClientHints, or coarse-pointer touch device on mobile viewport
+                return uaDataMobile || uaMobile || (isSmallViewport && (hasCoarsePointer || hasTouch));
+            }
+
+            function applyMobileBrowserState() {
+                rafId = null;
+                const isMobile = detectMobileBrowser();
+                const root = document.documentElement;
+                if (isMobile) {
+                    if (!root.classList.contains('mobile-browser-active')) {
+                        root.classList.add('mobile-browser-active');
+                    }
+                    root.setAttribute('data-browser-env', 'mobile');
+                } else {
+                    if (root.classList.contains('mobile-browser-active')) {
+                        root.classList.remove('mobile-browser-active');
+                    }
+                    root.setAttribute('data-browser-env', 'web');
+                }
+            }
+
+            function scheduleSync() {
+                if (rafId !== null) return;
+                rafId = (window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); })(applyMobileBrowserState);
+            }
+
+            // Immediate pre-paint evaluation
+            applyMobileBrowserState();
+
+            if (typeof window.matchMedia === 'function') {
+                const mobileQuery = window.matchMedia(MOBILE_MQ);
+                const coarseQuery = window.matchMedia(COARSE_MQ);
+                if (typeof mobileQuery.addEventListener === 'function') {
+                    mobileQuery.addEventListener('change', scheduleSync);
+                    coarseQuery.addEventListener('change', scheduleSync);
+                } else if (typeof mobileQuery.addListener === 'function') {
+                    mobileQuery.addListener(scheduleSync);
+                    coarseQuery.addListener(scheduleSync);
+                }
+            }
+
+            window.addEventListener('resize', scheduleSync, { passive: true });
+            window.addEventListener('orientationchange', scheduleSync, { passive: true });
+            window.addEventListener('pageshow', scheduleSync, { passive: true });
+            window.isMobileBrowser = detectMobileBrowser;
+        })();
+    </script>
 </head>
 <body>
     <div class="site-container">
