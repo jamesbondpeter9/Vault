@@ -179,6 +179,148 @@
         let allStreamsRef = [];
         let editingModelsList = [];
         let availableModelsFromJson = [];
+        let videosJsonLiveMonitorTimer = null;
+        let lastVideosJsonUrl = '';
+        let videosJsonHealthCheckTimer = null;
+
+        function extractStreamsArrayFromJson(payload) {
+            if (Array.isArray(payload)) return payload;
+            if (payload && typeof payload === 'object') {
+                if (Array.isArray(payload.streams)) return payload.streams;
+                if (Array.isArray(payload.videos)) return payload.videos;
+                if (Array.isArray(payload.items)) return payload.items;
+            }
+            return [];
+        }
+
+        function renderCurrentStreamPlayer(streamItem, preservePlaybackTime = 0) {
+            const playerContainer = document.getElementById('playerContainer');
+            if (!playerContainer || !streamItem) return;
+
+            if (typeof VideoPlayer !== 'undefined' && typeof VideoPlayer.init === 'function') {
+                VideoPlayer.init('playerContainer', streamItem);
+            } else {
+                let embedHtml = '';
+                const url = streamItem.url || '';
+
+                if (url.includes('youtube.com') || url.includes('youtu.be')) {
+                    let ytId = '';
+                    if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
+                    else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
+                    else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
+                    
+                    if (ytId) {
+                        embedHtml = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1&playsinline=1" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+                    }
+                } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || url.includes('.m3u8')) {
+                    embedHtml = `<video src="${url}" controls autoplay playsinline webkit-playsinline style="width:100%;height:100%;object-fit:contain;"></video>`;
+                } else {
+                    embedHtml = `<iframe src="${url}" allowfullscreen></iframe>`;
+                }
+                playerContainer.innerHTML = embedHtml;
+            }
+
+            if (preservePlaybackTime > 0) {
+                const videoEl = playerContainer.querySelector('video');
+                if (videoEl) {
+                    const restorePos = () => {
+                        try {
+                            if (videoEl.duration && preservePlaybackTime < videoEl.duration) {
+                                videoEl.currentTime = preservePlaybackTime;
+                            }
+                            videoEl.play().catch(() => {});
+                        } catch (_) {}
+                    };
+                    if (videoEl.readyState >= 1) {
+                        restorePos();
+                    } else {
+                        videoEl.addEventListener('loadedmetadata', restorePos, { once: true });
+                    }
+                }
+            }
+        }
+
+        async function assessVideosJsonUrlRealTime() {
+            try {
+                const cacheBuster = `t=${Date.now()}`;
+                const response = await fetch(`videos.json?${cacheBuster}`, { cache: 'no-store' });
+                if (!response.ok) return;
+                const jsonData = await response.json();
+                const latestStreams = extractStreamsArrayFromJson(jsonData);
+                if (!Array.isArray(latestStreams) || latestStreams.length === 0) return;
+
+                allStreamsRef = latestStreams;
+                const matchedItem = latestStreams[streamIndex];
+                if (!matchedItem) return;
+
+                const nextUrl = (matchedItem.url || '').trim();
+                const urlChanged = nextUrl && nextUrl !== lastVideosJsonUrl;
+
+                currentStreamItem = Object.assign({}, currentStreamItem, matchedItem);
+
+                if (matchedItem.title && document.getElementById('streamTitle').textContent !== matchedItem.title) {
+                    document.getElementById('streamTitle').textContent = matchedItem.title;
+                    document.title = `${matchedItem.title} - Video Portal`;
+                }
+
+                if (Array.isArray(matchedItem.models)) {
+                    renderModelTags();
+                }
+
+                if (urlChanged) {
+                    const playerContainer = document.getElementById('playerContainer');
+                    const activeVideo = playerContainer ? playerContainer.querySelector('video') : null;
+                    const resumeTime = activeVideo && !Number.isNaN(activeVideo.currentTime) ? activeVideo.currentTime : 0;
+                    lastVideosJsonUrl = nextUrl;
+                    renderCurrentStreamPlayer(currentStreamItem, resumeTime);
+                } else if (nextUrl) {
+                    // Keep active video playback smooth without interruption
+                    const playerContainer = document.getElementById('playerContainer');
+                    const activeVideo = playerContainer ? playerContainer.querySelector('video') : null;
+                    if (activeVideo && activeVideo.error) {
+                        renderCurrentStreamPlayer(currentStreamItem, activeVideo.currentTime || 0);
+                    }
+                }
+            } catch (_) {}
+        }
+
+        function startRealTimeVideosJsonAssessment() {
+            if (videosJsonLiveMonitorTimer) {
+                clearInterval(videosJsonLiveMonitorTimer);
+            }
+            if (videosJsonHealthCheckTimer) {
+                clearInterval(videosJsonHealthCheckTimer);
+            }
+
+            lastVideosJsonUrl = currentStreamItem && currentStreamItem.url ? String(currentStreamItem.url).trim() : '';
+
+            videosJsonLiveMonitorTimer = setInterval(() => {
+                if (document.visibilityState === 'visible') {
+                    assessVideosJsonUrlRealTime();
+                }
+            }, 3000);
+
+            videosJsonHealthCheckTimer = setInterval(() => {
+                if (!currentStreamItem || !currentStreamItem.url) return;
+                const playerContainer = document.getElementById('playerContainer');
+                if (!playerContainer) return;
+                const videoEl = playerContainer.querySelector('video');
+                if (videoEl && !videoEl.paused && !videoEl.ended && videoEl.readyState < 2) {
+                    const currentPos = videoEl.currentTime || 0;
+                    videoEl.load();
+                    if (currentPos > 0) {
+                        videoEl.currentTime = currentPos;
+                    }
+                    videoEl.play().catch(() => {});
+                }
+            }, 2500);
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    assessVideosJsonUrlRealTime();
+                }
+            });
+        }
 
         document.addEventListener('DOMContentLoaded', async () => {
             // Initialize storage DB (fetches videos.json directly from Media/ folder)
@@ -212,6 +354,7 @@
             if (!currentStreamItem) {
                 document.getElementById('playerContainer').innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ff4d4d;font-weight:700;">Stream not found or has been removed.</div>`;
                 document.getElementById('streamTitle').textContent = 'Stream Not Found';
+                startRealTimeVideosJsonAssessment();
                 return;
             }
 
@@ -221,29 +364,8 @@
             renderModelTags();
 
             // Initialize player using player.js inside Media/ folder
-            if (typeof VideoPlayer !== 'undefined' && typeof VideoPlayer.init === 'function') {
-                VideoPlayer.init('playerContainer', currentStreamItem);
-            } else {
-                const playerContainer = document.getElementById('playerContainer');
-                let embedHtml = '';
-                const url = currentStreamItem.url || '';
-
-                if (url.includes('youtube.com') || url.includes('youtu.be')) {
-                    let ytId = '';
-                    if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
-                    else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
-                    else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
-                    
-                    if (ytId) {
-                        embedHtml = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1&playsinline=1" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
-                    }
-                } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || url.includes('.m3u8')) {
-                    embedHtml = `<video src="${url}" controls autoplay playsinline webkit-playsinline style="width:100%;height:100%;object-fit:contain;"></video>`;
-                } else {
-                    embedHtml = `<iframe src="${url}" allowfullscreen></iframe>`;
-                }
-                playerContainer.innerHTML = embedHtml;
-            }
+            renderCurrentStreamPlayer(currentStreamItem);
+            startRealTimeVideosJsonAssessment();
         });
 
         async function loadModelsFromJsonFile() {
