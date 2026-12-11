@@ -377,6 +377,12 @@
             "thumbnail": "https://i.postimg.cc/nhYZ5Wpq/Alex-Little.jpg",
             "shape": "portrait",
             "createdAt": 1797007627413
+        },
+        {
+            "name": "Alicia Alighatti",
+            "thumbnail": "https://i.postimg.cc/Y93H9ndN/Alicia-Alighatti.jpg",
+            "shape": "portrait",
+            "createdAt": 1797009156800
         }
     ]
 }
