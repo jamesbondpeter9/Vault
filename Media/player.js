@@ -32,34 +32,76 @@ const VideoPlayer = {
         container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; -webkit-overflow-scrolling: touch; transform: translateZ(0);">${embedHtml}</div>`;
     },
 
-    bindDownloadLinks(containerId, backendEndpoint = '/api/stream/resolve') {
-        document.addEventListener('click', async (event) => {
-            const link = event.target.closest('a[href]');
-            if (!link) return;
+    _bound: false,
 
-            const href = link.getAttribute('href').trim();
-            if (!/^https:\/\/hqcollect\.is\/download\/.+/i.test(href)) return;
+    bindDownloadLinks(containerId, backendEndpoint = '/api/resolve-hqcollect') {
+        if (this._bound) return;
+        this._bound = true;
+
+        const targetPattern = /^https?:\/\/(?:www\.)?hqcollect\.is\/download\/.+/i;
+
+        document.addEventListener('click', async (event) => {
+            // Ignore right-click, middle-click, or modifier-key clicks
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                return;
+            }
+
+            const el = event.target.closest('a[href], [data-href], [data-url]');
+            if (!el) return;
+
+            const rawUrl = (
+                el.getAttribute('href') ||
+                el.getAttribute('data-href') ||
+                el.getAttribute('data-url') ||
+                ''
+            ).trim();
+
+            if (!targetPattern.test(rawUrl)) return;
 
             event.preventDefault();
+            event.stopPropagation();
+
+            // Show loader inside the player container while backend resolves the URL
             this.init(containerId, { url: '' });
 
             try {
                 const response = await fetch(backendEndpoint, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url: href })
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ url: rawUrl })
                 });
-                const data = await response.json();
-                const resolvedUrl = (data && data.url ? data.url : '').trim();
 
-                if (resolvedUrl) {
-                    this.init(containerId, { url: resolvedUrl });
+                if (!response.ok) {
+                    throw new Error(`Backend responded with status ${response.status}`);
                 }
-            } catch (err) {
-                console.error('Failed to resolve stream URL:', err);
+
+                const data = await response.json();
+                const resolvedUrl = (
+                    (data && (data.url || data.streamUrl || data.stream_url || data.videoUrl || data.src)) ||
+                    ''
+                ).trim();
+
+                if (!resolvedUrl) {
+                    throw new Error('Backend response did not contain a playable stream URL');
+                }
+
+                // Render only the resolved URL inside VideoPlayer
+                this.init(containerId, { url: resolvedUrl });
+            } catch (error) {
+                console.error('[VideoPlayer] Failed to resolve download URL:', error);
+                const loader = document.getElementById('playerLoader');
+                if (loader) {
+                    loader.style.display = 'none';
+                }
             }
         });
     }
 };
 
-VideoPlayer.bindDownloadLinks('playerContainer');
+// Initialize listener once your DOM is ready
+document.addEventListener('DOMContentLoaded', () => {
+    VideoPlayer.bindDownloadLinks('playerContainer');
+});
