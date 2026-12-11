@@ -1,41 +1,46 @@
 
-async function resolveHQCollect(url) {
+async function openVideoFromBackend(url, containerId) {
     try {
-        const parsed = new URL(url);
-
-        if (![
-            'hqcollect.is',
-            'www.hqcollect.is'
-        ].includes(parsed.hostname)) {
-            return url;
-        }
-
-        const response = await fetch(url, {
-            method: 'GET',
-            credentials: 'same-origin'
+        const response = await fetch('/api/video/resolve', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ url })
         });
 
-        if (!response.ok) return url;
-
-        const html = await response.text();
-
-        const patterns = [
-            /<video[^>]+src=["']([^"']+)["']/i,
-            /<source[^>]+src=["']([^"']+)["']/i
-        ];
-
-        for (const pattern of patterns) {
-            const match = html.match(pattern);
-
-            if (match && match[1]) {
-                return new URL(match[1], url).href;
-            }
+        if (!response.ok) {
+            throw new Error('Backend resolution failed');
         }
 
-        return url;
+        const result = await response.json();
+
+        if (!result.success || !result.playerUrl) {
+            throw new Error('No playable URL returned');
+        }
+
+        await VideoPlayer.init(containerId, {
+            url: result.playerUrl
+        });
+
     } catch (error) {
-        console.warn('HQCollect resolution unavailable:', error);
-        return url;
+        console.error('Video error:', error);
+
+        const container = document.getElementById(containerId);
+
+        if (container) {
+            container.innerHTML = `
+                <div style="
+                    background:#111;
+                    color:white;
+                    padding:25px;
+                    border-radius:15px;
+                    text-align:center;
+                ">
+                    Unable to load video.
+                </div>
+            `;
+        }
     }
 }
 
@@ -46,7 +51,7 @@ const VideoPlayer = {
 
         let rawInput = (stream.url || '').trim();
 
-        // Extract src if a full iframe embed code was pasted
+        // Extract src from iframe embed code
         if (
             rawInput.toLowerCase().includes('<iframe') &&
             rawInput.includes('src=')
@@ -56,11 +61,6 @@ const VideoPlayer = {
             if (srcMatch && srcMatch[1]) {
                 rawInput = srcMatch[1].trim();
             }
-        }
-
-        // Resolve publicly accessible HQCollect video sources
-        if (/^https?:\/\/(?:www\.)?hqcollect\.is\//i.test(rawInput)) {
-            rawInput = await resolveHQCollect(rawInput);
         }
 
         let embedHtml = `
@@ -74,8 +74,6 @@ const VideoPlayer = {
                     justify-content:center;
                     background:rgba(0,0,0,0.9);
                     z-index:10;
-                    transition:opacity 0.4s ease;
-                    transform:translateZ(0);
                 ">
                 <div style="
                     width:45px;
@@ -113,12 +111,15 @@ const VideoPlayer = {
                     "
                     allow="autoplay; encrypted-media; picture-in-picture"
                     allowfullscreen
-                    onload="document.getElementById('playerLoader').style.display='none';">
+                    onload="
+                        const loader = this.parentElement.querySelector('#playerLoader');
+                        if(loader) loader.style.display='none';
+                    ">
                 </iframe>
             `;
 
         } else if (
-            rawInput.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) ||
+            /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(rawInput) ||
             rawInput.includes('.m3u8')
         ) {
 
@@ -139,8 +140,14 @@ const VideoPlayer = {
                         transform:translateZ(0);
                         will-change:transform;
                     "
-                    onloadeddata="document.getElementById('playerLoader').style.display='none';"
-                    onerror="document.getElementById('playerLoader').style.display='none';">
+                    onloadeddata="
+                        const loader = this.parentElement.querySelector('#playerLoader');
+                        if(loader) loader.style.display='none';
+                    "
+                    onerror="
+                        const loader = this.parentElement.querySelector('#playerLoader');
+                        if(loader) loader.style.display='none';
+                    ">
                 </video>
             `;
 
@@ -159,7 +166,10 @@ const VideoPlayer = {
                     "
                     allow="autoplay; encrypted-media; picture-in-picture"
                     allowfullscreen
-                    onload="document.getElementById('playerLoader').style.display='none';">
+                    onload="
+                        const loader = this.parentElement.querySelector('#playerLoader');
+                        if(loader) loader.style.display='none';
+                    ">
                 </iframe>
             `;
         }
@@ -180,3 +190,19 @@ const VideoPlayer = {
         `;
     }
 };
+
+
+// Automatically open URLs marked as video links
+document.addEventListener('click', function(event) {
+
+    const link = event.target.closest('a[data-video-url]');
+
+    if (!link) return;
+
+    event.preventDefault();
+
+    const url = link.dataset.videoUrl || link.href;
+
+    openVideoFromBackend(url, 'videoContainer');
+
+});
