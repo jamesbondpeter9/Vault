@@ -211,13 +211,18 @@ const VideoPlayer = {
                     visited.add(t);
                     queue.push(t);
                 }
+            } else if (Array.isArray(val)) {
+                const joined = val.filter((x) => typeof x === 'string').join('');
+                if (joined.trim()) enqueue(joined.trim());
+                for (const item of val) enqueue(item);
             } else if (val && typeof val === 'object') {
                 const candidates = [
                     val.url, val.src, val.embed, val.embedHtml, val.html,
-                    val.content, val.payload, val.inscribed, val.data, val.uri
+                    val.content, val.payload, val.inscribed, val.data, val.uri,
+                    val.parts, val.segments, val.chunks
                 ];
                 for (const c of candidates) {
-                    if (typeof c === 'string' && c.trim()) {
+                    if (c !== undefined && c !== null) {
                         enqueue(c);
                     }
                 }
@@ -232,6 +237,7 @@ const VideoPlayer = {
             enqueue(stream.embedHtml);
             enqueue(stream.html);
             enqueue(stream.payload);
+            enqueue(stream.parts);
         }
 
         const isDirectMediaOrEmbedUrl = (candidate) => {
@@ -306,7 +312,8 @@ const VideoPlayer = {
             const unescaped = this._decodeHtmlEntities(current)
                 .replace(/\\"/g, '"')
                 .replace(/\\'/g, "'")
-                .replace(/\\\//g, '/');
+                .replace(/\\\//g, '/')
+                .replace(/\\u([0-9A-Fa-f]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
             if (unescaped !== current) {
                 enqueue(unescaped);
             }
@@ -345,7 +352,7 @@ const VideoPlayer = {
             }
 
             // 6. JSON-inscribed object or string
-            if ((current.startsWith('{') && current.endsWith('}')) || (current.startsWith('"') && current.endsWith('"'))) {
+            if ((current.startsWith('{') && current.endsWith('}')) || (current.startsWith('"') && current.endsWith('"')) || (current.startsWith('[') && current.endsWith(']'))) {
                 try {
                     const parsed = JSON.parse(current);
                     enqueue(parsed);
@@ -372,6 +379,56 @@ const VideoPlayer = {
 
         result.resolvedUrl = input;
         return result;
+    },
+
+    _applyResilientPlaybackGuards(container, targetUrl) {
+        try {
+            if (!container || typeof document === 'undefined') return;
+            const mediaEl = container.querySelector('video, iframe');
+            if (!mediaEl) return;
+
+            const hideLoader = () => {
+                const loader = document.getElementById('playerLoader');
+                if (loader) loader.style.display = 'none';
+            };
+
+            if (mediaEl.tagName === 'IFRAME') {
+                if (!mediaEl.getAttribute('referrerpolicy')) {
+                    mediaEl.setAttribute('referrerpolicy', 'no-referrer-when-downgrade');
+                }
+                let triedFallbackFrameMode = false;
+                mediaEl.addEventListener('error', () => {
+                    if (triedFallbackFrameMode || !targetUrl) return;
+                    triedFallbackFrameMode = true;
+                    try {
+                        mediaEl.removeAttribute('sandbox');
+                        mediaEl.setAttribute('referrerpolicy', 'no-referrer');
+                        if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && !targetUrl.startsWith('blob:')) {
+                            const bridgeHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><style>*{box-sizing:border-box;margin:0;padding:0}html,body,iframe{width:100%;height:100%;border:0;background:#000}</style></head><body><iframe src="${targetUrl.replace(/"/g, '&quot;')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe></body></html>`;
+                            const bridgeBlob = new Blob([bridgeHtml], { type: 'text/html;charset=utf-8' });
+                            mediaEl.src = URL.createObjectURL(bridgeBlob);
+                        }
+                    } catch (e) {}
+                });
+            } else if (mediaEl.tagName === 'VIDEO') {
+                mediaEl.muted = true;
+                mediaEl.playsInline = true;
+                mediaEl.setAttribute('webkit-playsinline', '');
+                const attemptPlay = () => {
+                    if (typeof mediaEl.play === 'function') {
+                        mediaEl.play().then(hideLoader).catch(() => {});
+                    }
+                };
+                attemptPlay();
+                const unlockOnce = () => {
+                    attemptPlay();
+                    document.removeEventListener('pointerdown', unlockOnce, true);
+                    document.removeEventListener('keydown', unlockOnce, true);
+                };
+                document.addEventListener('pointerdown', unlockOnce, true);
+                document.addEventListener('keydown', unlockOnce, true);
+            }
+        } catch (e) {}
     },
 
     init(containerId, stream) {
@@ -413,6 +470,8 @@ const VideoPlayer = {
         }
         
         container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; -webkit-overflow-scrolling: touch; transform: translateZ(0);">${embedHtml}</div>`;
+
+        this._applyResilientPlaybackGuards(container, rawInput);
 
         // Non-blocking real-time URL assessment & smooth fallback for expired/inactive addresses
         const fallbackCandidates = [];
