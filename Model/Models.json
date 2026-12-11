@@ -335,6 +335,12 @@
             "thumbnail": "https://i.postimg.cc/0QkzyxGp/Alanna-Ackerman.jpg",
             "shape": "portrait",
             "createdAt": 1796997982821
+        },
+        {
+            "name": "Aaralyn Barra",
+            "thumbnail": "https://i.postimg.cc/HLHNqPnw/Aaralyn-Barra.jpg",
+            "shape": "portrait",
+            "createdAt": 1796999417048
         }
     ]
 }
