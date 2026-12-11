@@ -359,6 +359,12 @@
             "thumbnail": "https://i.postimg.cc/63My7Szk/Alex-Chance.jpg",
             "shape": "portrait",
             "createdAt": 1797004224963
+        },
+        {
+            "name": "Alex Dupree",
+            "thumbnail": "https://i.postimg.cc/MT3TvFFQ/Alex-Dupree.jpg",
+            "shape": "portrait",
+            "createdAt": 1797005445759
         }
     ]
 }
