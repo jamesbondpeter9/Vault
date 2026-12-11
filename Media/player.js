@@ -1,5 +1,7 @@
 const VideoPlayer = {
     _streams: new Map(),
+    _lastInitByContainer: new Map(),
+    _activeByUrl: new Map(),
 
     _isSafeUrl(url) {
         if (!url || typeof url !== 'string') return false;
@@ -79,6 +81,18 @@ const VideoPlayer = {
             container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-family: sans-serif;">Invalid or blocked stream URL</div>`;
             return;
         }
+
+        // Prevent rapid repeated re-initialization with the same URL on the same container
+        const now = Date.now();
+        const prevInit = this._lastInitByContainer.get(containerId);
+        if (prevInit && prevInit.url === rawInput && (now - prevInit.timestamp) < 1500 && container.querySelector('video, iframe')) {
+            return;
+        }
+        this._lastInitByContainer.set(containerId, { url: rawInput, timestamp: now });
+
+        // Track active usage count per URL gently without sending extra network requests
+        const currentCount = this._activeByUrl.get(rawInput) || 0;
+        this._activeByUrl.set(rawInput, currentCount + 1);
 
         const loaderId = `playerLoader_${containerId}`;
         const videoId = `playerVideo_${containerId}`;
