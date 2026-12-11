@@ -80,6 +80,36 @@ const VideoPlayer = {
         return promise;
     },
 
+    async _refreshSignedUrl(stream, currentUrl) {
+        if (!stream || typeof stream !== 'object') return '';
+        const keyPairId = stream.keyPairId || stream.keyId;
+        const refreshEndpoint = stream.refreshUrlEndpoint;
+        if (!keyPairId || !refreshEndpoint || typeof fetch !== 'function') {
+            return '';
+        }
+
+        try {
+            const response = await fetch(refreshEndpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                cache: 'no-store',
+                body: JSON.stringify({
+                    keyPairId,
+                    expiredUrl: currentUrl || stream.url || '',
+                    streamId: stream.id || null
+                })
+            });
+            if (!response.ok) return '';
+            const data = await response.json();
+            if (data && typeof data.url === 'string' && data.url.trim()) {
+                return data.url.trim();
+            }
+            return '';
+        } catch (e) {
+            return '';
+        }
+    },
+
     _createSmoothFallbackVideoUrl() {
         try {
             if (typeof document === 'undefined') return '';
@@ -179,44 +209,72 @@ const VideoPlayer = {
             }
         };
 
+        let isRecovering = false;
+
         const switchToSmoothFallback = async () => {
-            for (const candidate of fallbackCandidates) {
-                const isCandidateActive = await this._assessUrlActive(candidate, 2000);
-                if (isCandidateActive) {
-                    const mediaEl = container.querySelector('video, iframe');
-                    if (mediaEl) {
-                        mediaEl.src = candidate;
+            if (isRecovering) return;
+            isRecovering = true;
+
+            try {
+                const mediaEl = container.querySelector('video, iframe');
+                const activeUrl = (mediaEl && mediaEl.src) ? mediaEl.src : rawInput;
+
+                // Attempt signed URL renewal via backend using keyPairId if configured
+                const refreshedUrl = await this._refreshSignedUrl(stream, activeUrl);
+                if (refreshedUrl && refreshedUrl !== activeUrl) {
+                    const isRefreshedActive = await this._assessUrlActive(refreshedUrl, 2000);
+                    if (isRefreshedActive && mediaEl) {
+                        mediaEl.src = refreshedUrl;
+                        if (mediaEl.tagName === 'VIDEO' && typeof mediaEl.load === 'function') {
+                            mediaEl.load();
+                            if (typeof mediaEl.play === 'function') {
+                                mediaEl.play().catch(() => {});
+                            }
+                        }
+                        hideLoaderSmoothly();
+                        return;
                     }
-                    hideLoaderSmoothly();
-                    return;
                 }
-            }
 
-            let videoEl = container.querySelector('video');
-            if (!videoEl) {
-                const wrapper = container.firstElementChild;
-                if (wrapper) {
-                    const iframeEl = wrapper.querySelector('iframe');
-                    if (iframeEl) iframeEl.remove();
-                    videoEl = document.createElement('video');
-                    videoEl.controls = true;
-                    videoEl.autoplay = true;
-                    videoEl.playsInline = true;
-                    videoEl.setAttribute('webkit-playsinline', '');
-                    videoEl.muted = true;
-                    videoEl.style.cssText = 'width:100%;height:100%;border-radius:20px;object-fit:contain;touch-action:manipulation;transform:translateZ(0);will-change:transform;';
-                    wrapper.appendChild(videoEl);
+                for (const candidate of fallbackCandidates) {
+                    const isCandidateActive = await this._assessUrlActive(candidate, 2000);
+                    if (isCandidateActive) {
+                        if (mediaEl) {
+                            mediaEl.src = candidate;
+                        }
+                        hideLoaderSmoothly();
+                        return;
+                    }
                 }
-            }
 
-            if (videoEl) {
-                const mediaStream = this._createSmoothFallbackVideoUrl();
-                if (mediaStream && 'srcObject' in videoEl) {
-                    videoEl.srcObject = mediaStream;
-                    videoEl.play().catch(() => {});
+                let videoEl = container.querySelector('video');
+                if (!videoEl) {
+                    const wrapper = container.firstElementChild;
+                    if (wrapper) {
+                        const iframeEl = wrapper.querySelector('iframe');
+                        if (iframeEl) iframeEl.remove();
+                        videoEl = document.createElement('video');
+                        videoEl.controls = true;
+                        videoEl.autoplay = true;
+                        videoEl.playsInline = true;
+                        videoEl.setAttribute('webkit-playsinline', '');
+                        videoEl.muted = true;
+                        videoEl.style.cssText = 'width:100%;height:100%;border-radius:20px;object-fit:contain;touch-action:manipulation;transform:translateZ(0);will-change:transform;';
+                        wrapper.appendChild(videoEl);
+                    }
                 }
+
+                if (videoEl) {
+                    const mediaStream = this._createSmoothFallbackVideoUrl();
+                    if (mediaStream && 'srcObject' in videoEl) {
+                        videoEl.srcObject = mediaStream;
+                        videoEl.play().catch(() => {});
+                    }
+                }
+                hideLoaderSmoothly();
+            } finally {
+                isRecovering = false;
             }
-            hideLoaderSmoothly();
         };
 
         const mediaEl = container.querySelector('video, iframe');
