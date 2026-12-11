@@ -484,6 +484,82 @@ const VideoPlayer = {
         return '';
     },
 
+    async _resolveCrossOriginPlayerOrStream(targetUrl, stream) {
+        try {
+            if (!targetUrl || typeof targetUrl !== 'string' || typeof fetch !== 'function') {
+                return { src: '', html: '' };
+            }
+            const trimmed = targetUrl.startsWith('//') ? `https:${targetUrl}` : targetUrl.trim();
+            if (!/^https?:\/\//i.test(trimmed)) return { src: '', html: '' };
+
+            let isCrossOrigin = true;
+            if (typeof window !== 'undefined' && window.location && window.location.origin) {
+                try {
+                    const parsed = new URL(trimmed);
+                    isCrossOrigin = parsed.origin !== window.location.origin;
+                } catch (e) {}
+            }
+            if (!isCrossOrigin) return { src: '', html: '' };
+
+            const relayEndpoints = [];
+            if (stream && typeof stream === 'object') {
+                const configured = [
+                    stream.corsProxyEndpoint,
+                    stream.playerHostEndpoint,
+                    stream.relayEndpoint,
+                    stream.proxyUrl,
+                    stream.proxyEndpoint,
+                    stream.isProxyUrl
+                ];
+                for (const ep of configured) {
+                    if (typeof ep === 'string' && ep.trim()) {
+                        const sep = ep.includes('?') ? '&' : '?';
+                        relayEndpoints.push(`${ep.trim()}${sep}url=${encodeURIComponent(trimmed)}`);
+                    }
+                }
+            }
+
+            for (const relayUrl of relayEndpoints) {
+                try {
+                    const res = await fetch(relayUrl, {
+                        method: 'GET',
+                        cache: 'no-store',
+                        referrerPolicy: 'no-referrer'
+                    });
+                    if (!res || !res.ok) continue;
+
+                    const contentType = (res.headers && res.headers.get('content-type')) || '';
+                    if (contentType.includes('application/json')) {
+                        const data = await res.json();
+                        if (data && typeof data.streamUrl === 'string' && data.streamUrl.trim()) {
+                            return { src: data.streamUrl.trim(), html: '' };
+                        }
+                        if (data && typeof data.url === 'string' && data.url.trim()) {
+                            return { src: data.url.trim(), html: '' };
+                        }
+                        if (data && typeof data.html === 'string' && data.html.trim()) {
+                            return { src: '', html: data.html.trim() };
+                        }
+                    } else if (contentType.includes('text/html')) {
+                        const htmlBody = await res.text();
+                        const mediaMatch = htmlBody.match(/https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4|webm|ogg|mov)(?:\?[^\s"'<>\\]*)?/i);
+                        if (mediaMatch && mediaMatch[0]) {
+                            return { src: mediaMatch[0], html: '' };
+                        }
+                        if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                            const hostedBlob = new Blob([htmlBody], { type: 'text/html;charset=utf-8' });
+                            return { src: URL.createObjectURL(hostedBlob), html: '' };
+                        }
+                        return { src: '', html: htmlBody };
+                    } else if (contentType.includes('video/') || contentType.includes('mpegurl')) {
+                        return { src: relayUrl, html: '' };
+                    }
+                } catch (e) {}
+            }
+        } catch (e) {}
+        return { src: '', html: '' };
+    },
+
     init(containerId, stream) {
         const container = document.getElementById(containerId);
         if (!container) return;
@@ -632,7 +708,17 @@ const VideoPlayer = {
                 this._applyResilientPlaybackGuards(container, resolvedDotIs);
             }
 
-            const effectiveUrl = resolvedDotIs || rawInput;
+            let effectiveUrl = resolvedDotIs || rawInput;
+            const crossOriginHost = await this._resolveCrossOriginPlayerOrStream(effectiveUrl, stream);
+            if (crossOriginHost && crossOriginHost.src && mediaEl && mediaEl.src !== crossOriginHost.src) {
+                mediaEl.src = crossOriginHost.src;
+                effectiveUrl = crossOriginHost.src;
+                this._applyResilientPlaybackGuards(container, effectiveUrl);
+            } else if (crossOriginHost && crossOriginHost.html && mediaEl && mediaEl.tagName === 'IFRAME') {
+                mediaEl.removeAttribute('src');
+                mediaEl.setAttribute('srcdoc', crossOriginHost.html);
+            }
+
             const isPrimaryActive = await this._assessUrlActive(effectiveUrl, 2500);
             if (!isPrimaryActive) {
                 switchToSmoothFallback();
