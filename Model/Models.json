@@ -353,6 +353,12 @@
             "thumbnail": "https://i.postimg.cc/vTjThVJD/Alexis-Silver.jpg",
             "shape": "portrait",
             "createdAt": 1797003686306
+        },
+        {
+            "name": "Alex Chance",
+            "thumbnail": "https://i.postimg.cc/63My7Szk/Alex-Chance.jpg",
+            "shape": "portrait",
+            "createdAt": 1797004224963
         }
     ]
 }
