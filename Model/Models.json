@@ -263,6 +263,12 @@
             "thumbnail": "https://i.postimg.cc/nLtsNqX8/Abigail-Mac.jpg",
             "shape": "portrait",
             "createdAt": 1796979772865
+        },
+        {
+            "name": "Ada Lapiedra",
+            "thumbnail": "https://i.postimg.cc/jjQWTC78/Ada-Lapiedra.jpg",
+            "shape": "portrait",
+            "createdAt": 1796979809247
         }
     ]
 }
