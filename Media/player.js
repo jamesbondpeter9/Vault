@@ -155,10 +155,234 @@ const VideoPlayer = {
         }
     },
 
+    _decodeHtmlEntities(str) {
+        if (!str || typeof str !== 'string') return '';
+        try {
+            if (typeof document !== 'undefined') {
+                const textarea = document.createElement('textarea');
+                textarea.innerHTML = str;
+                return textarea.value;
+            }
+        } catch (e) {}
+        return str
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#39;|&apos;/gi, "'")
+            .replace(/&amp;/gi, '&');
+    },
+
+    _tryDecodeBase64Utf8(b64) {
+        if (!b64 || typeof b64 !== 'string') return '';
+        const cleaned = b64.replace(/\s+/g, '');
+        if (!cleaned || cleaned.length < 4 || cleaned.length % 4 === 1) return '';
+        if (!/^[A-Za-z0-9+/=_-]+$/.test(cleaned)) return '';
+        try {
+            const normalized = cleaned.replace(/-/g, '+').replace(/_/g, '/');
+            if (typeof atob === 'function') {
+                const binary = atob(normalized);
+                if (typeof TextDecoder !== 'undefined') {
+                    const bytes = new Uint8Array(binary.length);
+                    for (let i = 0; i < binary.length; i++) {
+                        bytes[i] = binary.charCodeAt(i);
+                    }
+                    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+                }
+                return decodeURIComponent(escape(binary));
+            }
+        } catch (e) {}
+        return '';
+    },
+
+    _extractAndResolveInscribedContent(input, stream) {
+        const result = {
+            resolvedUrl: '',
+            directHtml: '',
+            blobUrl: ''
+        };
+
+        const queue = [];
+        const visited = new Set();
+
+        const enqueue = (val) => {
+            if (typeof val === 'string') {
+                const t = val.trim();
+                if (t && !visited.has(t) && visited.size < 25) {
+                    visited.add(t);
+                    queue.push(t);
+                }
+            } else if (val && typeof val === 'object') {
+                const candidates = [
+                    val.url, val.src, val.embed, val.embedHtml, val.html,
+                    val.content, val.payload, val.inscribed, val.data, val.uri
+                ];
+                for (const c of candidates) {
+                    if (typeof c === 'string' && c.trim()) {
+                        enqueue(c);
+                    }
+                }
+            }
+        };
+
+        enqueue(input);
+        if (stream && typeof stream === 'object') {
+            enqueue(stream.inscribed);
+            enqueue(stream.inscribedContent);
+            enqueue(stream.embed);
+            enqueue(stream.embedHtml);
+            enqueue(stream.html);
+            enqueue(stream.payload);
+        }
+
+        const isDirectMediaOrEmbedUrl = (candidate) => {
+            if (!candidate || typeof candidate !== 'string') return false;
+            const s = candidate.trim();
+            if (/^(https?:\/\/|\/\/|blob:)/i.test(s)) return true;
+            if (/^data:video\//i.test(s)) return true;
+            return false;
+        };
+
+        while (queue.length > 0) {
+            const current = queue.shift();
+
+            // 1. Direct media / embed URL or data:video/* URI
+            if (isDirectMediaOrEmbedUrl(current)) {
+                result.resolvedUrl = current;
+                return result;
+            }
+
+            // 2. Data URI unpacking (base64 or URI-encoded)
+            if (/^data:([^;,]+)?(;base64)?,(.*)$/is.test(current)) {
+                const match = current.match(/^data:([^;,]+)?(;base64)?,(.*)$/is);
+                if (match) {
+                    const mime = (match[1] || 'text/plain').toLowerCase().trim();
+                    const isBase64 = Boolean(match[2]);
+                    const rawBody = match[3] || '';
+
+                    if (mime.startsWith('video/')) {
+                        result.resolvedUrl = current;
+                        return result;
+                    }
+
+                    let decodedBody = rawBody;
+                    if (isBase64) {
+                        const b64Decoded = this._tryDecodeBase64Utf8(rawBody);
+                        if (b64Decoded) decodedBody = b64Decoded;
+                    } else {
+                        try {
+                            decodedBody = decodeURIComponent(rawBody);
+                        } catch (e) {}
+                    }
+
+                    if (mime.includes('html') || /<\s*(iframe|video|source|embed|object)\b/i.test(decodedBody)) {
+                        const iframeSrc = decodedBody.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+                        const videoSrc = decodedBody.match(/<(?:video|source)[^>]+src=["']([^"']+)["']/i);
+                        if (iframeSrc && iframeSrc[1]) {
+                            enqueue(iframeSrc[1].trim());
+                        } else if (videoSrc && videoSrc[1]) {
+                            enqueue(videoSrc[1].trim());
+                        } else if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                            try {
+                                const htmlBlob = new Blob([decodedBody], { type: 'text/html;charset=utf-8' });
+                                const blobUrl = URL.createObjectURL(htmlBlob);
+                                result.blobUrl = blobUrl;
+                                result.resolvedUrl = blobUrl;
+                                return result;
+                            } catch (e) {
+                                result.directHtml = decodedBody;
+                                return result;
+                            }
+                        } else {
+                            result.directHtml = decodedBody;
+                            return result;
+                        }
+                    } else {
+                        enqueue(decodedBody);
+                    }
+                }
+            }
+
+            // 3. HTML entities & escaped characters unwrapping
+            const unescaped = this._decodeHtmlEntities(current)
+                .replace(/\\"/g, '"')
+                .replace(/\\'/g, "'")
+                .replace(/\\\//g, '/');
+            if (unescaped !== current) {
+                enqueue(unescaped);
+            }
+
+            // 4. URL-encoded string unwrapping
+            if (/%[0-9A-Fa-f]{2}/.test(current)) {
+                try {
+                    const uriDecoded = decodeURIComponent(current);
+                    if (uriDecoded !== current) enqueue(uriDecoded);
+                } catch (e) {}
+            }
+
+            // 5. Raw HTML snippet with <iframe> or <video>/<source>
+            if (/<\s*(iframe|video|source|embed)\b/i.test(current)) {
+                const srcMatch = current.match(/<(?:iframe|video|source|embed)[^>]*\ssrc=["']([^"']+)["']/i);
+                if (srcMatch && srcMatch[1]) {
+                    enqueue(srcMatch[1].trim());
+                } else if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                    try {
+                        const wrappedHtml = current.toLowerCase().includes('<html')
+                            ? current
+                            : `<!DOCTYPE html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0}html,body,iframe,video{width:100%;height:100%;border:0;background:#000}</style></head><body>${current}</body></html>`;
+                        const htmlBlob = new Blob([wrappedHtml], { type: 'text/html;charset=utf-8' });
+                        const blobUrl = URL.createObjectURL(htmlBlob);
+                        result.blobUrl = blobUrl;
+                        result.resolvedUrl = blobUrl;
+                        return result;
+                    } catch (e) {
+                        result.directHtml = current;
+                        return result;
+                    }
+                } else {
+                    result.directHtml = current;
+                    return result;
+                }
+            }
+
+            // 6. JSON-inscribed object or string
+            if ((current.startsWith('{') && current.endsWith('}')) || (current.startsWith('"') && current.endsWith('"'))) {
+                try {
+                    const parsed = JSON.parse(current);
+                    enqueue(parsed);
+                } catch (e) {}
+            }
+
+            // 7. Embedded URL inside arbitrary inscribed text
+            const embeddedUrlMatch = current.match(/(?:https?:\/\/|\/\/)[^\s"'<>`]+/i);
+            if (embeddedUrlMatch && embeddedUrlMatch[0]) {
+                enqueue(embeddedUrlMatch[0].replace(/[,;)\]]+$/, ''));
+            }
+
+            // 8. Base64-inscribed payload inside text or standalone token
+            const b64Matches = current.match(/[A-Za-z0-9+/_-]{24,}={0,2}/g);
+            if (b64Matches) {
+                for (const token of b64Matches) {
+                    const decodedB64 = this._tryDecodeBase64Utf8(token);
+                    if (decodedB64 && /[\x20-\x7E\n\r\t]/.test(decodedB64)) {
+                        enqueue(decodedB64.trim());
+                    }
+                }
+            }
+        }
+
+        result.resolvedUrl = input;
+        return result;
+    },
+
     init(containerId, stream) {
         const container = document.getElementById(containerId);
         if (!container) return;
         let rawInput = (stream.url || '').trim();
+
+        const inscribedResolution = this._extractAndResolveInscribedContent(rawInput, stream);
+        if (inscribedResolution && inscribedResolution.resolvedUrl) {
+            rawInput = inscribedResolution.resolvedUrl.trim();
+        }
 
         // Robustly parse and extract src if a full iframe embed code snippet was pasted
         if (rawInput.toLowerCase().includes('<iframe') && rawInput.includes('src=')) {
@@ -178,9 +402,12 @@ const VideoPlayer = {
         
         if (ytMatch && ytMatch[1]) {
             embedHtml += `<iframe src="https://www.youtube-nocookie.com/embed/${ytMatch[1]}?autoplay=1&playsinline=1" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('playerLoader').style.display='none';"></iframe>`;
-        } else if (rawInput.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || rawInput.includes('.m3u8')) {
+        } else if (rawInput.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || rawInput.includes('.m3u8') || rawInput.startsWith('data:video/')) {
             // Robust direct video stream & HLS player with full mobile support & hardware acceleration
             embedHtml += `<video src="${rawInput}" controls autoplay playsinline webkit-playsinline muted style="width:100%;height:100%;border-radius:20px;object-fit:contain;touch-action:manipulation;transform:translateZ(0);will-change:transform;" onloadeddata="document.getElementById('playerLoader').style.display='none';"></video>`;
+        } else if (inscribedResolution && inscribedResolution.directHtml && !inscribedResolution.blobUrl) {
+            const escapedSrcDoc = inscribedResolution.directHtml.replace(/"/g, '&quot;');
+            embedHtml += `<iframe srcdoc="${escapedSrcDoc}" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('playerLoader').style.display='none';"></iframe>`;
         } else {
             embedHtml += `<iframe src="${rawInput}" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('playerLoader').style.display='none';"></iframe>`;
         }
@@ -237,10 +464,11 @@ const VideoPlayer = {
                 }
 
                 for (const candidate of fallbackCandidates) {
-                    const isCandidateActive = await this._assessUrlActive(candidate, 2000);
+                    const resolvedCandidate = this._extractAndResolveInscribedContent(candidate, stream).resolvedUrl || candidate;
+                    const isCandidateActive = await this._assessUrlActive(resolvedCandidate, 2000);
                     if (isCandidateActive) {
                         if (mediaEl) {
-                            mediaEl.src = candidate;
+                            mediaEl.src = resolvedCandidate;
                         }
                         hideLoaderSmoothly();
                         return;
