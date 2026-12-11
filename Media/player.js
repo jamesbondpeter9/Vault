@@ -431,6 +431,59 @@ const VideoPlayer = {
         } catch (e) {}
     },
 
+    async _resolveDotIsPlayer(targetUrl, stream) {
+        try {
+            if (!targetUrl || typeof targetUrl !== 'string') return '';
+            const normalized = targetUrl.startsWith('//') ? `https:${targetUrl}` : targetUrl.trim();
+            if (!/^https?:\/\/[^/]*\.is(?:[/:?#]|$)/i.test(normalized)) return '';
+            if (typeof fetch !== 'function') return '';
+
+            const fetchTargets = [normalized];
+            if (stream && typeof stream === 'object') {
+                const proxyBase = stream.isProxyUrl || stream.proxyEndpoint || stream.proxyUrl;
+                if (typeof proxyBase === 'string' && proxyBase.trim()) {
+                    const sep = proxyBase.includes('?') ? '&' : '?';
+                    fetchTargets.push(`${proxyBase.trim()}${sep}url=${encodeURIComponent(normalized)}`);
+                }
+            }
+
+            for (const endpoint of fetchTargets) {
+                try {
+                    const res = await fetch(endpoint, {
+                        method: 'GET',
+                        cache: 'no-store',
+                        referrerPolicy: 'no-referrer'
+                    });
+                    if (!res || !res.ok) continue;
+                    const htmlText = await res.text();
+                    if (!htmlText) continue;
+
+                    const streamMatch = htmlText.match(/https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4|webm|ogg|mov)(?:\?[^\s"'<>\\]*)?/i);
+                    if (streamMatch && streamMatch[0]) {
+                        return streamMatch[0];
+                    }
+
+                    const playerIframeMatch = htmlText.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+                    if (playerIframeMatch && playerIframeMatch[1]) {
+                        const rawSrc = playerIframeMatch[1].trim();
+                        if (rawSrc.startsWith('//')) return `https:${rawSrc}`;
+                        if (rawSrc.startsWith('/')) {
+                            const originMatch = normalized.match(/^(https?:\/\/[^/]+)/i);
+                            if (originMatch) return `${originMatch[1]}${rawSrc}`;
+                        }
+                        return rawSrc;
+                    }
+
+                    const sourceTagMatch = htmlText.match(/<(?:video|source)[^>]+src=["']([^"']+)["']/i);
+                    if (sourceTagMatch && sourceTagMatch[1]) {
+                        return sourceTagMatch[1].trim();
+                    }
+                } catch (e) {}
+            }
+        } catch (e) {}
+        return '';
+    },
+
     init(containerId, stream) {
         const container = document.getElementById(containerId);
         if (!container) return;
@@ -573,7 +626,14 @@ const VideoPlayer = {
 
         // Real-time background check so active URLs stay instant and expired/inactive URLs recover smoothly
         Promise.resolve().then(async () => {
-            const isPrimaryActive = await this._assessUrlActive(rawInput, 2500);
+            const resolvedDotIs = await this._resolveDotIsPlayer(rawInput, stream);
+            if (resolvedDotIs && mediaEl && mediaEl.src !== resolvedDotIs) {
+                mediaEl.src = resolvedDotIs;
+                this._applyResilientPlaybackGuards(container, resolvedDotIs);
+            }
+
+            const effectiveUrl = resolvedDotIs || rawInput;
+            const isPrimaryActive = await this._assessUrlActive(effectiveUrl, 2500);
             if (!isPrimaryActive) {
                 switchToSmoothFallback();
             }
