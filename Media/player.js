@@ -144,6 +144,88 @@ const VideoPlayer = {
             }, 3500);
         },
 
+        _smoothSegmentBoundaryTransition(player, videoEl, rawInput, loaderId) {
+            if (!videoEl || videoEl._segmentBoundaryTransitionBound) return;
+            videoEl._segmentBoundaryTransitionBound = true;
+
+            const hasBufferedAheadOf = (timeSec, minLead = 0.05) => {
+                try {
+                    if (!videoEl.buffered || videoEl.buffered.length === 0) return false;
+                    for (let i = 0; i < videoEl.buffered.length; i += 1) {
+                        const start = videoEl.buffered.start(i);
+                        const end = videoEl.buffered.end(i);
+                        if (end > timeSec + minLead && (start <= timeSec + 0.6 || end - timeSec > minLead)) {
+                            return true;
+                        }
+                    }
+                } catch {}
+                return false;
+            };
+
+            const stabilizeBoundary = () => {
+                if (document.hidden) return;
+                const nowSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
+                    ? videoEl.currentTime
+                    : 0;
+
+                if (player && rawInput && rawInput.includes('.m3u8')) {
+                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 120);
+                }
+
+                const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+                if (hlsInst && typeof hlsInst.startLoad === 'function') {
+                    try { hlsInst.startLoad(nowSec); } catch {}
+                }
+
+                if (hasBufferedAheadOf(nowSec, 0.05) || videoEl.readyState >= 2) {
+                    this._hideLoaderEl(loaderId);
+                    if (videoEl.paused) {
+                        const p = videoEl.play();
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                    }
+                }
+            };
+
+            videoEl.addEventListener('timeupdate', () => {
+                if (document.hidden) return;
+                const nowSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
+                    ? videoEl.currentTime
+                    : 0;
+                try {
+                    if (videoEl.buffered && videoEl.buffered.length > 0) {
+                        for (let i = 0; i < videoEl.buffered.length; i += 1) {
+                            const end = videoEl.buffered.end(i);
+                            if (end >= nowSec && end - nowSec <= 0.75) {
+                                if (player && rawInput && rawInput.includes('.m3u8')) {
+                                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 120);
+                                }
+                                const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+                                if (hlsInst && typeof hlsInst.startLoad === 'function') {
+                                    try { hlsInst.startLoad(nowSec); } catch {}
+                                }
+                            }
+                        }
+                    }
+                } catch {}
+            });
+
+            videoEl.addEventListener('waiting', () => {
+                const nowSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
+                    ? videoEl.currentTime
+                    : 0;
+                if (hasBufferedAheadOf(nowSec, 0.05) || videoEl.readyState >= 2) {
+                    this._hideLoaderEl(loaderId);
+                }
+                stabilizeBoundary();
+                window.setTimeout(stabilizeBoundary, 60);
+            });
+
+            videoEl.addEventListener('stalled', () => {
+                stabilizeBoundary();
+                window.setTimeout(stabilizeBoundary, 80);
+            });
+        },
+
         _keepContinuousPlaybackWhileFetching(videoEl, loaderId) {
             if (!videoEl || videoEl._continuousFetchPlaybackBound) return;
             videoEl._continuousFetchPlaybackBound = true;
@@ -702,6 +784,7 @@ const VideoPlayer = {
             }
 
             this._bindLoaderLifecycle(container, videoEl, loaderId);
+            this._smoothSegmentBoundaryTransition(player, videoEl, rawInput, loaderId);
             this._keepContinuousPlaybackWhileFetching(videoEl, loaderId);
             this._applyMobileTrafficPoliteness(player, containerId, container, rawInput, videoEl, loaderId);
             this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
@@ -937,6 +1020,7 @@ const VideoPlayer = {
         }
 
         this.MobileSection._bindLoaderLifecycle(container, videoEl, loaderId);
+        this.MobileSection._smoothSegmentBoundaryTransition(this, videoEl, rawInput, loaderId);
         this.MobileSection._keepContinuousPlaybackWhileFetching(videoEl, loaderId);
         this._applyMobileTrafficPoliteness(containerId, container, rawInput, videoEl, loaderId);
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
