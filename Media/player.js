@@ -144,106 +144,6 @@ const VideoPlayer = {
             }, 3500);
         },
 
-        _enableTimelineHistoryCache(player, videoEl, rawInput, loaderId) {
-            if (!player || !videoEl || !rawInput || videoEl._timelineHistoryCacheBound) return;
-            videoEl._timelineHistoryCacheBound = true;
-
-            const storageKey = `vp_seen_ranges::${rawInput}`;
-            const watchedBuckets = new Set();
-
-            try {
-                if (typeof sessionStorage !== 'undefined') {
-                    const rawSaved = sessionStorage.getItem(storageKey);
-                    if (rawSaved) {
-                        const parsed = JSON.parse(rawSaved);
-                        if (Array.isArray(parsed)) {
-                            for (let i = 0; i < parsed.length; i += 1) {
-                                watchedBuckets.add(parsed[i]);
-                            }
-                        }
-                    }
-                }
-            } catch {}
-
-            const persistBuckets = () => {
-                try {
-                    if (typeof sessionStorage !== 'undefined') {
-                        const arr = Array.from(watchedBuckets).slice(-300);
-                        sessionStorage.setItem(storageKey, JSON.stringify(arr));
-                    }
-                } catch {}
-            };
-
-            const recordCurrentPosition = () => {
-                const nowSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
-                    ? videoEl.currentTime
-                    : 0;
-                if (nowSec < 0) return;
-
-                const bucket = Math.floor(nowSec / 4);
-                const beforeSize = watchedBuckets.size;
-                watchedBuckets.add(bucket);
-
-                this._storeSegmentInCache(player, `timeline::${rawInput}::b${bucket}`, {
-                    url: rawInput,
-                    timeSec: nowSec,
-                    bucket
-                }, 'application/x-video-timeline');
-
-                if (watchedBuckets.size !== beforeSize && watchedBuckets.size % 3 === 0) {
-                    persistBuckets();
-                }
-            };
-
-            const isPreviouslyViewedTime = (targetSec) => {
-                if (typeof targetSec !== 'number' || Number.isNaN(targetSec) || targetSec < 0) return false;
-                const bucket = Math.floor(targetSec / 4);
-                return watchedBuckets.has(bucket) || watchedBuckets.has(bucket - 1) || watchedBuckets.has(bucket + 1);
-            };
-
-            videoEl.addEventListener('timeupdate', recordCurrentPosition);
-            videoEl.addEventListener('pause', () => {
-                recordCurrentPosition();
-                persistBuckets();
-            });
-
-            let lastTimeBeforeSeek = 0;
-            videoEl.addEventListener('timeupdate', () => {
-                if (!videoEl.seeking && typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)) {
-                    lastTimeBeforeSeek = videoEl.currentTime;
-                }
-            });
-
-            videoEl.addEventListener('seeking', () => {
-                const targetSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
-                    ? videoEl.currentTime
-                    : 0;
-                const wentBackward = targetSec < lastTimeBeforeSeek - 0.25;
-                if (wentBackward || isPreviouslyViewedTime(targetSec)) {
-                    if (rawInput.includes('.m3u8')) {
-                        this._prefetchUpcomingSegments(player, videoEl, rawInput, 120);
-                    }
-                    const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
-                    if (hlsInst && typeof hlsInst.startLoad === 'function') {
-                        try { hlsInst.startLoad(targetSec); } catch {}
-                    }
-                }
-            });
-
-            videoEl.addEventListener('seeked', () => {
-                const targetSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
-                    ? videoEl.currentTime
-                    : 0;
-                if (isPreviouslyViewedTime(targetSec)) {
-                    this._hideLoaderEl(loaderId);
-                    if (!document.hidden && videoEl.paused) {
-                        const p = videoEl.play();
-                        if (p && typeof p.catch === 'function') p.catch(() => {});
-                    }
-                }
-            });
-        },
-
         _smoothSegmentBoundaryTransition(player, videoEl, rawInput, loaderId) {
             if (!videoEl || videoEl._segmentBoundaryTransitionBound) return;
             videoEl._segmentBoundaryTransitionBound = true;
@@ -884,7 +784,6 @@ const VideoPlayer = {
             }
 
             this._bindLoaderLifecycle(container, videoEl, loaderId);
-            this._enableTimelineHistoryCache(player, videoEl, rawInput, loaderId);
             this._smoothSegmentBoundaryTransition(player, videoEl, rawInput, loaderId);
             this._keepContinuousPlaybackWhileFetching(videoEl, loaderId);
             this._applyMobileTrafficPoliteness(player, containerId, container, rawInput, videoEl, loaderId);
@@ -1073,7 +972,7 @@ const VideoPlayer = {
 
         // Prevent rapid repeated re-initialization with the same URL on the same container
         const now = Date.now();
-        const prevInit = player._lastInitByContainer.get(containerId);
+        const prevInit = this._lastInitByContainer.get(containerId);
         const cooldownMs = this._isMobileBrowser() ? 2500 : 1500;
         if (prevInit && prevInit.url === rawInput && (now - prevInit.timestamp) < cooldownMs && container.querySelector('video, iframe')) {
             return;
@@ -1081,8 +980,8 @@ const VideoPlayer = {
         this._lastInitByContainer.set(containerId, { url: rawInput, timestamp: now });
 
         // Track active usage count per URL gently without sending extra network requests
-        const currentCount = player._activeByUrl.get(rawInput) || 0;
-        player._activeByUrl.set(rawInput, currentCount + 1);
+        const currentCount = this._activeByUrl.get(rawInput) || 0;
+        this._activeByUrl.set(rawInput, currentCount + 1);
 
         let embedHtml = `
             <div id="${loaderId}" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.9); z-index: 10; transition: opacity 0.4s ease; transform: translateZ(0);">
@@ -1121,7 +1020,6 @@ const VideoPlayer = {
         }
 
         this.MobileSection._bindLoaderLifecycle(container, videoEl, loaderId);
-        this.MobileSection._enableTimelineHistoryCache(this, videoEl, rawInput, loaderId);
         this.MobileSection._smoothSegmentBoundaryTransition(this, videoEl, rawInput, loaderId);
         this.MobileSection._keepContinuousPlaybackWhileFetching(videoEl, loaderId);
         this._applyMobileTrafficPoliteness(containerId, container, rawInput, videoEl, loaderId);
