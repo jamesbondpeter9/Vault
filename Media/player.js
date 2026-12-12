@@ -3,6 +3,7 @@ const VideoPlayer = {
     _lastInitByContainer: new Map(),
     _activeByUrl: new Map(),
     _mobileInitCache: new Map(),
+    _segmentCache: new Map(),
 
     MobileSection: {
         _isSafeUrl(url) {
@@ -62,6 +63,122 @@ const VideoPlayer = {
 
             player._streams.set(token, safeList);
             return safeList[0] || '';
+        },
+
+        _storeSegmentInCache(player, key, data, contentType = '') {
+            if (!player || !player._segmentCache || !key || !data) return;
+            const maxEntries = 80;
+            if (player._segmentCache.size >= maxEntries) {
+                const oldestKey = player._segmentCache.keys().next().value;
+                if (oldestKey !== undefined) {
+                    const oldEntry = player._segmentCache.get(oldestKey);
+                    if (oldEntry && oldEntry.objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+                        try { URL.revokeObjectURL(oldEntry.objectUrl); } catch {}
+                    }
+                    player._segmentCache.delete(oldestKey);
+                }
+            }
+            player._segmentCache.set(key, {
+                data,
+                contentType,
+                objectUrl: null,
+                cachedAt: Date.now()
+            });
+        },
+
+        _warmVideoSegmentCache(player, videoEl, rawInput) {
+            if (!player || !videoEl || !rawInput || !this._isSafeUrl(rawInput)) return;
+            if (videoEl._segmentCacheWarmBound) return;
+            videoEl._segmentCacheWarmBound = true;
+
+            const warmDirectFile = () => {
+                if (player._segmentCache.has(rawInput)) {
+                    const cached = player._segmentCache.get(rawInput);
+                    if (cached && cached.blob && !cached.objectUrl && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                        try {
+                            cached.objectUrl = URL.createObjectURL(cached.blob);
+                        } catch {}
+                    }
+                    if (cached && cached.objectUrl && videoEl.currentSrc !== cached.objectUrl) {
+                        const prevTime = videoEl.currentTime || 0;
+                        const wasPaused = videoEl.paused;
+                        videoEl.src = cached.objectUrl;
+                        videoEl.addEventListener('loadedmetadata', () => {
+                            try {
+                                if (prevTime > 0 && videoEl.duration && prevTime < videoEl.duration) {
+                                    videoEl.currentTime = prevTime;
+                                }
+                                if (!wasPaused) {
+                                    const p = videoEl.play();
+                                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                                }
+                            } catch {}
+                        }, { once: true });
+                    }
+                    return;
+                }
+
+                if (typeof fetch !== 'function') return;
+                fetch(rawInput, { mode: 'cors', credentials: 'same-origin' })
+                    .then((res) => {
+                        if (!res.ok) throw new Error('Network response not ok');
+                        return res.blob();
+                    })
+                    .then((blob) => {
+                        if (!blob || blob.size === 0) return;
+                        let objectUrl = null;
+                        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                            try { objectUrl = URL.createObjectURL(blob); } catch {}
+                        }
+                        this._storeSegmentInCache(player, rawInput, blob, blob.type || '');
+                        const entry = player._segmentCache.get(rawInput);
+                        if (entry) {
+                            entry.blob = blob;
+                            entry.objectUrl = objectUrl;
+                        }
+                    })
+                    .catch(() => {
+                        // Ignore CORS or offline fetch failures; browser media cache still handles playback
+                    });
+            };
+
+            const warmHlsSegments = (hlsInst) => {
+                if (!hlsInst || typeof fetch !== 'function' || hlsInst._segmentCacheBound) return;
+                hlsInst._segmentCacheBound = true;
+
+                const HlsClass = window.Hls;
+                if (!HlsClass || !HlsClass.Events) return;
+
+                hlsInst.on(HlsClass.Events.MANIFEST_PARSED, () => {
+                    this._storeSegmentInCache(player, `manifest::${rawInput}`, { url: rawInput }, 'application/vnd.apple.mpegurl');
+                });
+
+                hlsInst.on(HlsClass.Events.FRAG_LOADED, (_ev, data) => {
+                    const frag = data && data.frag;
+                    const segUrl = frag && (frag.url || frag.relurl);
+                    if (!segUrl) return;
+                    let resolvedSegUrl = segUrl;
+                    try {
+                        resolvedSegUrl = new URL(segUrl, rawInput).href;
+                    } catch {}
+                    if (!this._isSafeUrl(resolvedSegUrl)) return;
+
+                    if (!player._segmentCache.has(resolvedSegUrl)) {
+                        const payload = frag.data ? frag.data : { url: resolvedSegUrl, sn: frag.sn, level: frag.level };
+                        this._storeSegmentInCache(player, resolvedSegUrl, payload, 'video/mp2t');
+                    }
+                });
+            };
+
+            if (rawInput.includes('.m3u8')) {
+                const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+                if (hlsInst) {
+                    warmHlsSegments(hlsInst);
+                }
+            } else if (rawInput.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i)) {
+                videoEl.addEventListener('canplay', warmDirectFile, { once: true });
+                warmDirectFile();
+            }
         },
 
         _attachHlsEngine(videoEl, rawInput, config) {
@@ -366,6 +483,7 @@ const VideoPlayer = {
             this._applyMobileTrafficPoliteness(player, containerId, container, rawInput, videoEl, loaderId);
             this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
             this._enhanceMobileSmoothPlayback(videoEl, rawInput, loaderId);
+            this._warmVideoSegmentCache(player, videoEl, rawInput);
         }
     },
 
@@ -554,6 +672,7 @@ const VideoPlayer = {
 
         // Track active usage count per URL gently without sending extra network requests
         const currentCount = this._activeByUrl.get(rawInput) || 0;
+        player._activeByUrl?.set?.(rawInput, currentCount + 1);
         this._activeByUrl.set(rawInput, currentCount + 1);
 
         let embedHtml = `
@@ -595,5 +714,6 @@ const VideoPlayer = {
         this._applyMobileTrafficPoliteness(containerId, container, rawInput, videoEl, loaderId);
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
         this._applyWebSmoothPlayback(videoEl, rawInput, loaderId);
+        this.MobileSection._warmVideoSegmentCache(this, videoEl, rawInput);
     }
 };
