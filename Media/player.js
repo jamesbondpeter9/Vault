@@ -144,6 +144,31 @@ const VideoPlayer = {
             }, 3500);
         },
 
+        _keepContinuousPlaybackWhileFetching(videoEl, loaderId) {
+            if (!videoEl || videoEl._continuousFetchPlaybackBound) return;
+            videoEl._continuousFetchPlaybackBound = true;
+
+            const resumeIfBuffered = () => {
+                if (document.hidden || !videoEl.paused) return;
+                try {
+                    const hasBufferedAhead = videoEl.buffered && videoEl.buffered.length > 0 &&
+                        videoEl.buffered.end(videoEl.buffered.length - 1) > videoEl.currentTime + 0.1;
+                    if (videoEl.readyState >= 2 || hasBufferedAhead) {
+                        const p = videoEl.play();
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                        this._hideLoaderEl(loaderId);
+                    }
+                } catch {}
+            };
+
+            videoEl.addEventListener('loadeddata', resumeIfBuffered);
+            videoEl.addEventListener('canplay', resumeIfBuffered);
+            videoEl.addEventListener('progress', resumeIfBuffered);
+            videoEl.addEventListener('waiting', () => {
+                window.setTimeout(resumeIfBuffered, 120);
+            });
+        },
+
         _storeSegmentInCache(player, key, data, contentType = '') {
             if (!player || !player._segmentCache || !key || !data) return;
             const maxEntries = 240;
@@ -677,6 +702,7 @@ const VideoPlayer = {
             }
 
             this._bindLoaderLifecycle(container, videoEl, loaderId);
+            this._keepContinuousPlaybackWhileFetching(videoEl, loaderId);
             this._applyMobileTrafficPoliteness(player, containerId, container, rawInput, videoEl, loaderId);
             this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
             this._enhanceMobileSmoothPlayback(videoEl, rawInput, loaderId);
@@ -911,6 +937,7 @@ const VideoPlayer = {
         }
 
         this.MobileSection._bindLoaderLifecycle(container, videoEl, loaderId);
+        this.MobileSection._keepContinuousPlaybackWhileFetching(videoEl, loaderId);
         this._applyMobileTrafficPoliteness(containerId, container, rawInput, videoEl, loaderId);
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
         this._applyWebSmoothPlayback(videoEl, rawInput, loaderId);
