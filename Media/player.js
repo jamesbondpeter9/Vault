@@ -64,6 +64,54 @@ const VideoPlayer = {
             return safeList[0] || '';
         },
 
+        _attachHlsEngine(videoEl, rawInput, config) {
+            if (!videoEl || !rawInput || !rawInput.includes('.m3u8')) return null;
+
+            const canPlayNative = videoEl.canPlayType('application/vnd.apple.mpegurl');
+            if (!canPlayNative && window.Hls && window.Hls.isSupported()) {
+                if (videoEl._hlsInstance) {
+                    try { videoEl._hlsInstance.destroy(); } catch {}
+                    videoEl._hlsInstance = null;
+                }
+                if (videoEl._mobileHlsInstance) {
+                    try { videoEl._mobileHlsInstance.destroy(); } catch {}
+                    videoEl._mobileHlsInstance = null;
+                }
+
+                // Clear direct src so Hls.js manages source loading cleanly
+                try {
+                    videoEl.removeAttribute('src');
+                    videoEl.load();
+                } catch {}
+
+                const hls = new window.Hls(config);
+                let networkRecoveries = 0;
+                let mediaRecoveries = 0;
+
+                hls.on(window.Hls.Events.ERROR, (_event, data) => {
+                    if (!data || !data.fatal) return;
+                    try {
+                        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < 2) {
+                            networkRecoveries += 1;
+                            hls.startLoad();
+                        } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
+                            mediaRecoveries += 1;
+                            hls.recoverMediaError();
+                        } else {
+                            hls.destroy();
+                        }
+                    } catch {}
+                });
+
+                hls.loadSource(rawInput);
+                hls.attachMedia(videoEl);
+                videoEl._hlsInstance = hls;
+                videoEl._mobileHlsInstance = hls;
+                return hls;
+            }
+            return null;
+        },
+
         _applyMobileTrafficPoliteness(player, containerId, container, rawInput, videoEl, loaderId) {
             if (!container) return false;
 
@@ -105,7 +153,16 @@ const VideoPlayer = {
                         if (loader) loader.style.display = 'flex';
                         window.setTimeout(() => {
                             if (videoEl.isConnected && rawInput) {
-                                videoEl.load();
+                                const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+                                if (hlsInst && rawInput.includes('.m3u8')) {
+                                    try {
+                                        hlsInst.startLoad();
+                                    } catch {
+                                        videoEl.load();
+                                    }
+                                } else {
+                                    videoEl.load();
+                                }
                             }
                         }, 1200);
                     }
@@ -133,22 +190,33 @@ const VideoPlayer = {
             videoEl.setAttribute('webkit-playsinline', '');
             videoEl.setAttribute('preload', 'auto');
 
-            // Keep mobile playback smooth when switching tabs or waking from background
+            // Pause background buffering & playback when hidden; resume loading/play when returning
             const onVisibilityChange = () => {
                 const loader = document.getElementById(loaderId);
+                const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
                 if (document.hidden) {
                     if (!videoEl.paused) {
                         videoEl.dataset.wasPlayingOnMobile = 'true';
                         videoEl.pause();
                     }
-                } else if (videoEl.dataset.wasPlayingOnMobile === 'true') {
-                    videoEl.dataset.wasPlayingOnMobile = '';
-                    if (loader) loader.style.display = 'flex';
-                    const playPromise = videoEl.play();
-                    if (playPromise && typeof playPromise.catch === 'function') {
-                        playPromise.catch(() => {
-                            if (loader) loader.style.display = 'none';
-                        });
+                    if (hlsInst && typeof hlsInst.stopLoad === 'function') {
+                        try { hlsInst.stopLoad(); } catch {}
+                    }
+                } else {
+                    if (hlsInst && typeof hlsInst.startLoad === 'function') {
+                        try {
+                            hlsInst.startLoad(typeof videoEl.currentTime === 'number' ? videoEl.currentTime : -1);
+                        } catch {}
+                    }
+                    if (videoEl.dataset.wasPlayingOnMobile === 'true') {
+                        videoEl.dataset.wasPlayingOnMobile = '';
+                        if (loader) loader.style.display = 'flex';
+                        const playPromise = videoEl.play();
+                        if (playPromise && typeof playPromise.catch === 'function') {
+                            playPromise.catch(() => {
+                                if (loader) loader.style.display = 'none';
+                            });
+                        }
                     }
                 }
             };
@@ -157,23 +225,14 @@ const VideoPlayer = {
             videoEl._mobileVisibilityHandler = onVisibilityChange;
             document.addEventListener('visibilitychange', onVisibilityChange);
 
-            if (rawInput.includes('.m3u8')) {
-                const canPlayNative = videoEl.canPlayType('application/vnd.apple.mpegurl');
-                if (!canPlayNative && window.Hls && window.Hls.isSupported()) {
-                    if (videoEl._mobileHlsInstance) {
-                        try { videoEl._mobileHlsInstance.destroy(); } catch {}
-                    }
-                    const mobileHls = new window.Hls({
-                        enableWorker: true,
-                        lowLatencyMode: false,
-                        maxBufferLength: 15,
-                        maxMaxBufferLength: 30,
-                        backBufferLength: 15
-                    });
-                    mobileHls.loadSource(rawInput);
-                    mobileHls.attachMedia(videoEl);
-                    videoEl._mobileHlsInstance = mobileHls;
-                }
+            if (rawInput.includes('.m3u8') && !videoEl._hlsInstance && !videoEl._mobileHlsInstance) {
+                this._attachHlsEngine(videoEl, rawInput, {
+                    enableWorker: true,
+                    lowLatencyMode: false,
+                    maxBufferLength: 15,
+                    maxMaxBufferLength: 30,
+                    backBufferLength: 15
+                });
             }
         },
 
@@ -182,6 +241,7 @@ const VideoPlayer = {
             videoEl._mobileSmoothEnhanced = true;
 
             const showLoader = () => {
+                if (document.hidden) return;
                 const loader = document.getElementById(loaderId);
                 if (loader) loader.style.display = 'flex';
             };
@@ -213,6 +273,7 @@ const VideoPlayer = {
 
             // Smooth stall nudge for mobile connections when buffered range is already ahead
             videoEl.addEventListener('stalled', () => {
+                if (document.hidden) return;
                 try {
                     if (videoEl.buffered && videoEl.buffered.length > 0) {
                         const end = videoEl.buffered.end(videoEl.buffered.length - 1);
@@ -294,17 +355,12 @@ const VideoPlayer = {
             // Attach hls.js if available for .m3u8 streams in non-native HLS browsers
             const videoEl = document.getElementById(videoId);
             if (videoEl && rawInput.includes('.m3u8')) {
-                const canPlayNative = videoEl.canPlayType('application/vnd.apple.mpegurl');
-                if (!canPlayNative && window.Hls && window.Hls.isSupported()) {
-                    const hls = new window.Hls({
-                        enableWorker: true,
-                        lowLatencyMode: false,
-                        maxBufferLength: 30,
-                        maxMaxBufferLength: 60
-                    });
-                    hls.loadSource(rawInput);
-                    hls.attachMedia(videoEl);
-                }
+                this._attachHlsEngine(videoEl, rawInput, {
+                    enableWorker: true,
+                    lowLatencyMode: false,
+                    maxBufferLength: 30,
+                    maxMaxBufferLength: 60
+                });
             }
 
             this._applyMobileTrafficPoliteness(player, containerId, container, rawInput, videoEl, loaderId);
@@ -340,6 +396,58 @@ const VideoPlayer = {
     _applyMobileSmoothPlayback(videoEl, rawInput, loaderId) {
         if (!this._isMobileBrowser() || !videoEl) return;
         this.MobileSection._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
+    },
+
+    _applyWebSmoothPlayback(videoEl, rawInput, loaderId) {
+        if (!videoEl || videoEl._webSmoothBound) return;
+        videoEl._webSmoothBound = true;
+
+        const onVisibilityChange = () => {
+            const loader = document.getElementById(loaderId);
+            const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+            if (document.hidden) {
+                if (!videoEl.paused) {
+                    videoEl.dataset.wasPlayingOnWeb = 'true';
+                    videoEl.pause();
+                }
+                if (hlsInst && typeof hlsInst.stopLoad === 'function') {
+                    try { hlsInst.stopLoad(); } catch {}
+                }
+            } else {
+                if (hlsInst && typeof hlsInst.startLoad === 'function') {
+                    try {
+                        hlsInst.startLoad(typeof videoEl.currentTime === 'number' ? videoEl.currentTime : -1);
+                    } catch {}
+                }
+                if (videoEl.dataset.wasPlayingOnWeb === 'true') {
+                    videoEl.dataset.wasPlayingOnWeb = '';
+                    if (loader) loader.style.display = 'flex';
+                    const playPromise = videoEl.play();
+                    if (playPromise && typeof playPromise.catch === 'function') {
+                        playPromise.catch(() => {
+                            if (loader) loader.style.display = 'none';
+                        });
+                    }
+                }
+            }
+        };
+
+        document.removeEventListener('visibilitychange', videoEl._webVisibilityHandler || (() => {}));
+        videoEl._webVisibilityHandler = onVisibilityChange;
+        document.addEventListener('visibilitychange', onVisibilityChange);
+
+        videoEl.addEventListener('stalled', () => {
+            if (document.hidden) return;
+            try {
+                if (videoEl.buffered && videoEl.buffered.length > 0) {
+                    const end = videoEl.buffered.end(videoEl.buffered.length - 1);
+                    if (end > videoEl.currentTime + 0.25 && videoEl.paused) {
+                        const p = videoEl.play();
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                    }
+                }
+            } catch {}
+        });
     },
 
     _isSafeUrl(url) {
@@ -476,20 +584,16 @@ const VideoPlayer = {
         // Attach hls.js if available for .m3u8 streams in non-native HLS browsers
         const videoEl = document.getElementById(videoId);
         if (videoEl && rawInput.includes('.m3u8')) {
-            const canPlayNative = videoEl.canPlayType('application/vnd.apple.mpegurl');
-            if (!canPlayNative && window.Hls && window.Hls.isSupported()) {
-                const hls = new window.Hls({
-                    enableWorker: true,
-                    lowLatencyMode: false,
-                    maxBufferLength: 30,
-                    maxMaxBufferLength: 60
-                });
-                hls.loadSource(rawInput);
-                hls.attachMedia(videoEl);
-            }
+            this.MobileSection._attachHlsEngine(videoEl, rawInput, {
+                enableWorker: true,
+                lowLatencyMode: false,
+                maxBufferLength: 30,
+                maxMaxBufferLength: 60
+            });
         }
 
         this._applyMobileTrafficPoliteness(containerId, container, rawInput, videoEl, loaderId);
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
+        this._applyWebSmoothPlayback(videoEl, rawInput, loaderId);
     }
 };
