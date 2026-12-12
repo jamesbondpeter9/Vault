@@ -165,6 +165,106 @@ const VideoPlayer = {
             });
         },
 
+        _prefetchUpcomingSegments(player, videoEl, rawInput, lookaheadSec = 20) {
+            if (!player || !videoEl || !rawInput || !rawInput.includes('.m3u8')) return;
+            if (document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+            if (typeof fetch !== 'function') return;
+
+            const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+            if (!hlsInst || !Array.isArray(hlsInst.levels) || hlsInst.levels.length === 0) return;
+
+            if (!videoEl._prefetchInFlight) {
+                videoEl._prefetchInFlight = new Set();
+            }
+
+            const nowSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
+                ? videoEl.currentTime
+                : 0;
+            const maxEndSec = nowSec + lookaheadSec;
+
+            const levelIndex = (typeof hlsInst.currentLevel === 'number' && hlsInst.currentLevel >= 0)
+                ? hlsInst.currentLevel
+                : (typeof hlsInst.nextLevel === 'number' && hlsInst.nextLevel >= 0)
+                    ? hlsInst.nextLevel
+                    : 0;
+
+            const level = hlsInst.levels[levelIndex];
+            const details = level && level.details;
+            const fragments = details && Array.isArray(details.fragments) ? details.fragments : null;
+            if (!fragments || fragments.length === 0) return;
+
+            let prefetchedCount = 0;
+            const maxConcurrentPrefetch = 2;
+
+            for (let i = 0; i < fragments.length; i += 1) {
+                if (prefetchedCount >= maxConcurrentPrefetch) break;
+                const frag = fragments[i];
+                if (!frag) continue;
+
+                const fragStart = typeof frag.start === 'number' ? frag.start : 0;
+                const fragDuration = typeof frag.duration === 'number' ? frag.duration : 4;
+                const fragEnd = fragStart + fragDuration;
+
+                if (fragEnd < nowSec || fragStart > maxEndSec) continue;
+
+                const rawSegUrl = frag.url || frag.relurl;
+                if (!rawSegUrl) continue;
+
+                let resolvedSegUrl = rawSegUrl;
+                try {
+                    resolvedSegUrl = new URL(rawSegUrl, rawInput).href;
+                } catch {}
+
+                if (!this._isSafeUrl(resolvedSegUrl)) continue;
+                if (player._segmentCache.has(resolvedSegUrl) || videoEl._prefetchInFlight.has(resolvedSegUrl)) continue;
+
+                videoEl._prefetchInFlight.add(resolvedSegUrl);
+                prefetchedCount += 1;
+
+                fetch(resolvedSegUrl, { mode: 'cors', credentials: 'same-origin' })
+                    .then((res) => {
+                        if (!res.ok) throw new Error('Segment prefetch failed');
+                        return res.arrayBuffer();
+                    })
+                    .then((buf) => {
+                        if (buf && buf.byteLength > 0) {
+                            this._storeSegmentInCache(player, resolvedSegUrl, buf, 'video/mp2t');
+                        }
+                    })
+                    .catch(() => {
+                        // Ignore CORS or network prefetch errors; Hls.js loads segments normally
+                    })
+                    .finally(() => {
+                        if (videoEl._prefetchInFlight) {
+                            videoEl._prefetchInFlight.delete(resolvedSegUrl);
+                        }
+                    });
+            }
+        },
+
+        _bindEarlySegmentPrefetch(player, videoEl, rawInput, lookaheadSec = 20) {
+            if (!player || !videoEl || !rawInput || !rawInput.includes('.m3u8')) return;
+            if (videoEl._earlyPrefetchBound) return;
+            videoEl._earlyPrefetchBound = true;
+
+            let lastPrefetchCheck = 0;
+            const runCheck = () => {
+                if (document.hidden) return;
+                const ts = Date.now();
+                if (ts - lastPrefetchCheck < 1800) return;
+                lastPrefetchCheck = ts;
+                this._prefetchUpcomingSegments(player, videoEl, rawInput, lookaheadSec);
+            };
+
+            videoEl.addEventListener('timeupdate', runCheck);
+            videoEl.addEventListener('canplay', runCheck);
+            videoEl.addEventListener('playing', runCheck);
+            videoEl.addEventListener('seeking', () => {
+                lastPrefetchCheck = 0;
+                runCheck();
+            });
+        },
+
         _warmVideoSegmentCache(player, videoEl, rawInput) {
             if (!player || !videoEl || !rawInput || !this._isSafeUrl(rawInput)) return;
             if (videoEl._segmentCacheWarmBound) return;
@@ -230,6 +330,7 @@ const VideoPlayer = {
 
                 hlsInst.on(HlsClass.Events.MANIFEST_PARSED, () => {
                     this._storeSegmentInCache(player, `manifest::${rawInput}`, { url: rawInput }, 'application/vnd.apple.mpegurl');
+                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 20);
                 });
 
                 hlsInst.on(HlsClass.Events.FRAG_LOADED, (_ev, data) => {
@@ -246,6 +347,7 @@ const VideoPlayer = {
                         const payload = frag.data ? frag.data : { url: resolvedSegUrl, sn: frag.sn, level: frag.level };
                         this._storeSegmentInCache(player, resolvedSegUrl, payload, 'video/mp2t');
                     }
+                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 20);
                 });
             };
 
@@ -579,6 +681,7 @@ const VideoPlayer = {
             this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
             this._enhanceMobileSmoothPlayback(videoEl, rawInput, loaderId);
             this._warmVideoSegmentCache(player, videoEl, rawInput);
+            this._bindEarlySegmentPrefetch(player, videoEl, rawInput, 16);
         }
     },
 
@@ -812,5 +915,6 @@ const VideoPlayer = {
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
         this._applyWebSmoothPlayback(videoEl, rawInput, loaderId);
         this.MobileSection._warmVideoSegmentCache(this, videoEl, rawInput);
+        this.MobileSection._bindEarlySegmentPrefetch(this, videoEl, rawInput, 24);
     }
 };
