@@ -148,7 +148,32 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 10px;
             margin-bottom: 6px;
+        }
+
+        .tag-section-header-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .tag-model-search-input {
+            width: 180px;
+            padding: 4px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--card-border);
+            background: rgba(0, 0, 0, 0.5);
+            color: #fff;
+            font-size: 0.78rem;
+            font-weight: 600;
+            outline: none;
+            box-sizing: border-box;
+        }
+
+        .tag-model-search-input::placeholder {
+            color: var(--text-muted);
         }
 
         .tag-section-title {
@@ -289,7 +314,10 @@
 
                         <div class="tag-section-wrapper">
                             <div class="tag-section-header">
-                                <span class="tag-section-title">Tag Models</span>
+                                <div class="tag-section-header-left">
+                                    <span class="tag-section-title">Tag Models</span>
+                                    <input type="text" id="modelTagSearchInput" class="tag-model-search-input" placeholder="Search models..." oninput="handleModelTagSearch(this.value)">
+                                </div>
                             </div>
                             <div class="az-bar" id="modelAZBar"></div>
                             <div class="tags-container" id="modelTagsList">
@@ -319,6 +347,12 @@
     <script>
         let selectedModels = [];
         let modelLetterFilter = 'ALL';
+        let modelSearchQuery = '';
+
+        function handleModelTagSearch(query) {
+            modelSearchQuery = (query || '').trim().toLowerCase();
+            renderModelTags();
+        }
 
         function buildAZBar(barContainerId, itemsList, currentFilter, onSelectLetter) {
             const azBar = document.getElementById(barContainerId);
@@ -561,13 +595,19 @@
 
             let filteredModels = models;
             if (modelLetterFilter !== 'ALL') {
-                filteredModels = models.filter(m => m.name.trim().charAt(0).toUpperCase() === modelLetterFilter);
+                filteredModels = filteredModels.filter(m => m.name.trim().charAt(0).toUpperCase() === modelLetterFilter);
+            }
+            if (modelSearchQuery) {
+                filteredModels = filteredModels.filter(m => m.name && m.name.toLowerCase().includes(modelSearchQuery));
             }
 
             container.innerHTML = '';
 
             if (filteredModels.length === 0) {
-                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No models starting with '${modelLetterFilter}'</span>`;
+                const emptyMsg = modelSearchQuery
+                    ? `No models matching '${modelSearchQuery}'`
+                    : `No models starting with '${modelLetterFilter}'`;
+                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
                 return;
             }
 
