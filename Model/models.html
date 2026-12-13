@@ -319,6 +319,58 @@
             opacity: 0; transition: opacity 0.2s ease; z-index: 20; 
         }
         .mondrian-thumb:hover .delete-btn { opacity: 1; }
+
+        /* Search pop box styles matching portal theme & font */
+        .search-popup-panel {
+            width: 100%;
+            max-width: 420px;
+            position: relative;
+            font-family: 'Montserrat', sans-serif;
+        }
+        .search-popup-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--card-border);
+            background: rgba(255, 255, 255, 0.06);
+            color: #fff;
+            font-family: 'Montserrat', sans-serif;
+            font-size: 0.85rem;
+            outline: none;
+        }
+        .search-popup-input:focus {
+            border-color: #fff;
+        }
+        .search-results-list {
+            margin-top: 14px;
+            max-height: 260px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .search-result-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            color: #fff;
+            font-family: 'Montserrat', sans-serif;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.2s ease;
+        }
+        .search-result-item:hover {
+            background: #fff;
+            color: #000;
+            border-color: #fff;
+        }
     </style>
 
     <!-- Mobile Browser Detection for Original Resolution Thumbnail Quality -->
@@ -388,18 +440,40 @@
     <div class="site-container">
         <div class="nav-bar-compact">
             <a href="../index.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Home</div></a>
-            <a href="javascript:void(0)" onclick="openAddModelModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1.3rem; font-weight: 900;">+</div></a>
+            <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1.1rem; font-weight: 800;">🔍</div></a>
         </div>
 
         <div class="models-header-wrapper">
             <h1 style="font-size: 1.5rem; font-weight: 800; margin-bottom: 24px;">Models Directory</h1>
-            <a href="javascript:void(0)" onclick="openAddModelModal()" class="mobile-add-btn" title="Add New Model">+</a>
+            <div style="display: inline-flex; align-items: center; gap: 8px;">
+                <a href="javascript:void(0)" onclick="openSearchModal()" class="mobile-add-btn" title="Search Models">🔍</a>
+                <a href="javascript:void(0)" onclick="openAddModelModal()" class="mobile-add-btn" title="Add New Model">+</a>
+            </div>
         </div>
 
         <div class="filter-bar" id="filterBar"></div>
         <div class="models-grid" id="modelsGrid"><div style="grid-column: span 4; text-align: center; color: var(--text-muted); padding: 60px;">No models found.</div></div>
 
         <div id="paginationBar" style="display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 30px; margin-bottom: 40px;"></div>
+
+        <!-- Search Pop Box Modal -->
+        <div id="searchModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; z-index:100;">
+            <div class="control-panel search-popup-panel">
+                <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 14px;">🔍 Search Models</h3>
+                <form id="searchModelForm" onsubmit="event.preventDefault(); applySearchFilter();">
+                    <div style="margin-bottom: 12px;">
+                        <label style="display:block; font-size:0.8rem; color:var(--text-muted); margin-bottom:4px;">Model Name</label>
+                        <input type="text" id="searchModelInput" class="search-popup-input" placeholder="Type model name to search..." autocomplete="off">
+                    </div>
+                    <div id="searchResultsList" class="search-results-list"></div>
+                    <div style="display: flex; gap: 10px; margin-top: 16px;">
+                        <button type="submit" class="btn-primary" style="flex:1; font-family: 'Montserrat', sans-serif;">Show in Grid</button>
+                        <button type="button" onclick="clearSearchFilter()" class="btn-primary" style="background:#333; color:#fff; flex:1; font-family: 'Montserrat', sans-serif;">Clear</button>
+                        <button type="button" onclick="closeSearchModal()" class="btn-primary" style="background:#333; color:#fff; flex:1; font-family: 'Montserrat', sans-serif;">Close</button>
+                    </div>
+                </form>
+            </div>
+        </div>
 
         <div id="modelModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; z-index:100;">
             <div class="control-panel" style="width: 100%; max-width: 400px; position:relative;">
@@ -455,6 +529,7 @@
     <script src="../github-sync.js"></script>
     <script>
         let currentLetterFilter = 'ALL';
+        let currentSearchQuery = '';
         let currentPage = 1;
         const pageSize = 20;
         let modelIndexToDelete = null;
@@ -468,6 +543,13 @@
 
             buildFilterBar();
             renderModels();
+
+            const searchInput = document.getElementById('searchModelInput');
+            if (searchInput) {
+                searchInput.addEventListener('input', () => {
+                    renderSearchResults(searchInput.value.trim());
+                });
+            }
 
             // Auto-generate name from thumbnail URL as user types/pastes
             const thumbField = document.getElementById('modelThumb');
@@ -528,6 +610,66 @@
             });
         });
 
+        function openSearchModal() {
+            const modal = document.getElementById('searchModal');
+            const input = document.getElementById('searchModelInput');
+            if (!modal || !input) return;
+            input.value = currentSearchQuery;
+            modal.style.display = 'flex';
+            renderSearchResults(input.value.trim());
+            setTimeout(() => input.focus(), 10);
+        }
+
+        function closeSearchModal() {
+            const modal = document.getElementById('searchModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function renderSearchResults(query) {
+            const listEl = document.getElementById('searchResultsList');
+            if (!listEl) return;
+            const models = (typeof ModelStorageDB !== 'undefined' ? ModelStorageDB.getModels() : []) || [];
+            const q = (query || '').toLowerCase();
+            const matches = models
+                .map((m, idx) => ({ ...m, originalIndex: idx }))
+                .filter(m => !q || (m.name && m.name.toLowerCase().includes(q)));
+
+            listEl.innerHTML = '';
+            if (matches.length === 0) {
+                listEl.innerHTML = `<div style="color: var(--text-muted); font-size: 0.8rem; padding: 8px 4px; text-align: center;">No matching models found.</div>`;
+                return;
+            }
+
+            matches.slice(0, 25).forEach((m) => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'search-result-item';
+                item.innerHTML = `<span>${m.name}</span><span style="opacity: 0.7; font-size: 0.72rem;">Open →</span>`;
+                item.onclick = () => {
+                    closeSearchModal();
+                    openAlbums(encodeURIComponent(m.name));
+                };
+                listEl.appendChild(item);
+            });
+        }
+
+        function applySearchFilter() {
+            const input = document.getElementById('searchModelInput');
+            currentSearchQuery = input ? input.value.trim() : '';
+            currentPage = 1;
+            closeSearchModal();
+            renderModels();
+        }
+
+        function clearSearchFilter() {
+            const input = document.getElementById('searchModelInput');
+            if (input) input.value = '';
+            currentSearchQuery = '';
+            currentPage = 1;
+            renderSearchResults('');
+            renderModels();
+        }
+
         async function saveModel(name, thumbnail, shape) {
             const modelData = { name, thumbnail, shape, createdAt: Date.now() };
 
@@ -582,8 +724,9 @@
             
             const modelsWithIndex = models.map((m, idx) => ({ ...m, originalIndex: idx }));
             const filtered = modelsWithIndex.filter(m => {
-                if (currentLetterFilter === 'ALL') return true;
-                return m.name.toUpperCase().startsWith(currentLetterFilter);
+                const matchesLetter = currentLetterFilter === 'ALL' || m.name.toUpperCase().startsWith(currentLetterFilter);
+                const matchesSearch = !currentSearchQuery || m.name.toLowerCase().includes(currentSearchQuery.toLowerCase());
+                return matchesLetter && matchesSearch;
             });
 
             if (filtered.length === 0) {
@@ -665,10 +808,24 @@
             window.location.href = `vault.html?name=${name}`;
         }
 
-        function openUpdateThumbManager(index) {
+        function openAddModelModal() {
+            const modal = document.getElementById('modelModal');
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closeAddModelModal() {
+            const modal = document.getElementById('modelModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function openUpdateThumbModal(index) {
             modelIndexToUpdateThumb = index;
             document.getElementById('newThumbUrl').value = '';
             document.getElementById('updateThumbModal').style.display = 'flex';
+        }
+
+        function openUpdateThumbManager(index) {
+            openUpdateThumbModal(index);
         }
 
         function closeUpdateThumbModal() {
@@ -678,29 +835,27 @@
 
         function openDeleteModal(index) {
             modelIndexToDelete = index;
-            document.getElementById('deleteModal').style.display = 'flex';
+            const modal = document.getElementById('deleteModal');
+            if (modal) modal.style.display = 'flex';
         }
 
         function closeDeleteModal() {
             modelIndexToDelete = null;
-            document.getElementById('deleteModal').style.display = 'none';
+            const modal = document.getElementById('deleteModal');
+            if (modal) modal.style.display = 'none';
         }
 
         async function confirmDeleteModel() {
             if (modelIndexToDelete !== null && typeof ModelStorageDB !== 'undefined') {
                 const models = ModelStorageDB.getModels() || [];
-                const targetModel = models[modelIndexToDelete];
-                
-                if (targetModel) {
-                    await ModelStorageDB.deleteModel(targetModel.name);
+                if (models[modelIndexToDelete]) {
+                    models.splice(modelIndexToDelete, 1);
+                    await ModelStorageDB.saveAndSyncModels(models, true);
                 }
-                renderModels();
             }
             closeDeleteModal();
+            renderModels();
         }
-
-        function openAddModelModal() { document.getElementById('modelModal').style.display = 'flex'; }
-        function closeAddModelModal() { document.getElementById('modelModal').style.display = 'none'; }
     </script>
 </body>
 </html>
