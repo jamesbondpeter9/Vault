@@ -17,12 +17,12 @@
     <style>
         .nav-bar-compact {
             display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 2px;
             margin-bottom: 20px;
         }
-        @media(max-width: 900px) { .nav-bar-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-        @media(max-width: 500px) { .nav-bar-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media(max-width: 900px) { .nav-bar-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media(max-width: 500px) { .nav-bar-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
         .mondrian-nav-box {
             height: 52px !important;
@@ -344,8 +344,7 @@
         }
         .search-results-list {
             margin-top: 14px;
-            max-height: 260px;
-            overflow-y: auto;
+            overflow: visible;
             display: flex;
             flex-direction: column;
             gap: 6px;
@@ -441,6 +440,7 @@
         <div class="nav-bar-compact">
             <a href="../index.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Home</div></a>
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1.1rem; font-weight: 800;">🔍</div></a>
+            <a href="javascript:void(0)" onclick="openAddModelModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1.3rem; font-weight: 900;">+</div></a>
         </div>
 
         <div class="models-header-wrapper">
@@ -632,7 +632,8 @@
             const q = (query || '').toLowerCase();
             const matches = models
                 .map((m, idx) => ({ ...m, originalIndex: idx }))
-                .filter(m => !q || (m.name && m.name.toLowerCase().includes(q)));
+                .filter(m => !q || (m.name && m.name.toLowerCase().includes(q)))
+                .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
 
             listEl.innerHTML = '';
             if (matches.length === 0) {
@@ -723,11 +724,13 @@
             const paginationBar = document.getElementById('paginationBar');
             
             const modelsWithIndex = models.map((m, idx) => ({ ...m, originalIndex: idx }));
-            const filtered = modelsWithIndex.filter(m => {
-                const matchesLetter = currentLetterFilter === 'ALL' || m.name.toUpperCase().startsWith(currentLetterFilter);
-                const matchesSearch = !currentSearchQuery || m.name.toLowerCase().includes(currentSearchQuery.toLowerCase());
-                return matchesLetter && matchesSearch;
-            });
+            const filtered = modelsWithIndex
+                .filter(m => {
+                    const matchesLetter = currentLetterFilter === 'ALL' || (m.name && m.name.toUpperCase().startsWith(currentLetterFilter));
+                    const matchesSearch = !currentSearchQuery || (m.name && m.name.toLowerCase().includes(currentSearchQuery.toLowerCase()));
+                    return matchesLetter && matchesSearch;
+                })
+                .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
 
             if (filtered.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 4; text-align: center; color: var(--text-muted); padding: 60px;">No models found.</div>`;
