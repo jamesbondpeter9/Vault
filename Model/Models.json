@@ -1535,6 +1535,12 @@
             "thumbnail": "https://i.postimg.cc/cJZHFZbc/Andrea-Anderson.jpg",
             "shape": "portrait",
             "createdAt": 1797168185591
+        },
+        {
+            "name": "Andrea Retali",
+            "thumbnail": "https://i.postimg.cc/HLHx6Hh0/Andrea-Retali.jpg",
+            "shape": "portrait",
+            "createdAt": 1797168199987
         }
     ]
 }
