@@ -103,10 +103,12 @@
             </div>
             <div class="stream-info-panel">
                 <div style="flex: 1; min-width: 250px; width: 100%;">
-                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
+                    <div id="titleHeaderRow" style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
                         <h1 id="streamTitle" style="font-size: 1.3rem; font-weight: 800; margin: 0;">Loading stream...</h1>
                         <!-- +Title adjacent to title with exact same texture, padding, border radius, and font styling as model tags -->
                         <button onclick="openAddTitleModal()" style="background: rgba(255,255,255,0.1); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750; cursor: pointer; transition: all 0.2s ease;" title="Edit Title">+Title</button>
+                        <!-- Model+ button set right adjacent to +Title -->
+                        <button onclick="openModelPlusModal()" class="model-plus-btn" style="background: rgba(255,255,255,0.15); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750; cursor: pointer; transition: all 0.2s ease;">Model+</button>
                     </div>
                     <div id="modelTags" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;"></div>
                 </div>
@@ -179,6 +181,7 @@
         let allStreamsRef = [];
         let editingModelsList = [];
         let availableModelsFromJson = [];
+        let modelThumbnailsMap = {};
 
         document.addEventListener('DOMContentLoaded', async () => {
             // Initialize storage DB (fetches videos.json directly from Media/ folder)
@@ -187,7 +190,7 @@
             }
 
             // Load models from Model/Models.json instantly
-            loadModelsFromJsonFile();
+            await loadModelsFromJsonFile();
 
             const params = new URLSearchParams(window.location.search);
             streamIndex = parseInt(params.get('index') ?? '0', 10);
@@ -252,17 +255,35 @@
                 if (!response.ok) return;
                 const data = await response.json();
                 
-                // Extract model names from Models.json structure (array of strings or objects)
+                // Extract model names and thumbnails from Models.json structure
                 let modelNames = [];
+                const thumbMap = {};
+                const extractEntries = (list) => {
+                    list.forEach(m => {
+                        if (typeof m === 'string') {
+                            const clean = m.trim();
+                            if (clean) modelNames.push(clean);
+                        } else if (m && typeof m === 'object') {
+                            const cleanName = (m.name || m.title || '').trim();
+                            const thumbUrl = m.thumbnail || m.thumb || m.photo || m.image || m.avatar || '';
+                            if (cleanName) {
+                                modelNames.push(cleanName);
+                                if (thumbUrl) thumbMap[cleanName.toLowerCase()] = thumbUrl;
+                            }
+                        }
+                    });
+                };
+
                 if (Array.isArray(data)) {
-                    modelNames = data.map(m => typeof m === 'string' ? m : (m.name || m.title || ''));
+                    extractEntries(data);
                 } else if (data && typeof data === 'object') {
                     const list = data.models || data.items || Object.values(data);
                     if (Array.isArray(list)) {
-                        modelNames = list.map(m => typeof m === 'string' ? m : (m.name || m.title || ''));
+                        extractEntries(list);
                     }
                 }
 
+                modelThumbnailsMap = thumbMap;
                 availableModelsFromJson = modelNames.filter(m => m && m.trim().length > 0);
                 const selectEl = document.getElementById('modelsJsonSelect');
                 if (selectEl && availableModelsFromJson.length > 0) {
@@ -279,24 +300,42 @@
             }
         }
 
+        function getModelThumbnailUrl(modelName) {
+            if (!modelName) return '';
+            const key = String(modelName).trim().toLowerCase();
+            if (modelThumbnailsMap[key]) return modelThumbnailsMap[key];
+            if (typeof ModelStorageDB !== 'undefined' && typeof ModelStorageDB.getModels === 'function') {
+                const dbModels = ModelStorageDB.getModels() || [];
+                const found = dbModels.find(m => m && m.name && m.name.trim().toLowerCase() === key);
+                if (found && (found.thumbnail || found.thumb || found.photo)) {
+                    return found.thumbnail || found.thumb || found.photo;
+                }
+            }
+            return '';
+        }
+
         function renderModelTags() {
             const tagsContainer = document.getElementById('modelTags');
             tagsContainer.innerHTML = '';
-            
-            // Render Model+ button adjacent to model tagging names with same size and styling
-            const modelPlusInlineBtn = document.createElement('button');
-            modelPlusInlineBtn.className = 'model-plus-btn';
-            modelPlusInlineBtn.style.cssText = 'background: rgba(255,255,255,0.15); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750; cursor: pointer; transition: all 0.2s ease;';
-            modelPlusInlineBtn.textContent = 'Model+';
-            modelPlusInlineBtn.onclick = openModelPlusModal;
-            tagsContainer.appendChild(modelPlusInlineBtn);
 
-            if (currentStreamItem.models && currentStreamItem.models.length > 0) {
+            // Remove previously rendered header model thumbnails before appending updated ones
+            const headerRow = document.getElementById('titleHeaderRow');
+            if (headerRow) {
+                headerRow.querySelectorAll('.header-model-thumb-item').forEach(el => el.remove());
+            }
+
+            if (currentStreamItem && currentStreamItem.models && currentStreamItem.models.length > 0) {
                 currentStreamItem.models.forEach(modelName => {
-                    const tag = document.createElement('span');
-                    tag.style.cssText = 'background: rgba(255,255,255,0.1); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750;';
-                    tag.textContent = modelName;
-                    tagsContainer.appendChild(tag);
+                    const thumbSrc = getModelThumbnailUrl(modelName);
+                    if (headerRow && thumbSrc) {
+                        const thumbImg = document.createElement('img');
+                        thumbImg.className = 'header-model-thumb-item';
+                        thumbImg.src = thumbSrc;
+                        thumbImg.alt = modelName;
+                        thumbImg.title = modelName;
+                        thumbImg.style.cssText = 'width: 32px; height: 32px; object-fit: cover; border-radius: 50%; border: 1px solid var(--card-border); flex-shrink: 0;';
+                        headerRow.appendChild(thumbImg);
+                    }
                 });
             }
         }
