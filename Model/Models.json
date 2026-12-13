@@ -1595,6 +1595,12 @@
             "thumbnail": "https://i.postimg.cc/PqhxSh7n/Angel-Vain.jpg",
             "shape": "portrait",
             "createdAt": 1797168378278
+        },
+        {
+            "name": "Angel Wicky",
+            "thumbnail": "https://i.postimg.cc/Xv3Js3P3/Angel-Wicky.jpg",
+            "shape": "portrait",
+            "createdAt": 1797168394048
         }
     ]
 }
