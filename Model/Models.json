@@ -1667,6 +1667,12 @@
             "thumbnail": "https://i.postimg.cc/Zqcqg2kN/Angelina-Ashe.jpg",
             "shape": "portrait",
             "createdAt": 1797168668529
+        },
+        {
+            "name": "Angelina Diamanti",
+            "thumbnail": "https://i.postimg.cc/GpQpNV0Y/Angelina-Diamanti.jpg",
+            "shape": "portrait",
+            "createdAt": 1797168684349
         }
     ]
 }
