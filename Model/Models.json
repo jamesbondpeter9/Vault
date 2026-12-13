@@ -1625,6 +1625,12 @@
             "thumbnail": "https://i.postimg.cc/6Q0QSgsX/Angela-White.jpg",
             "shape": "portrait",
             "createdAt": 1797168474689
+        },
+        {
+            "name": "Angelica Cruz",
+            "thumbnail": "https://i.postimg.cc/s2c28qFs/Angelica-Cruz.jpg",
+            "shape": "portrait",
+            "createdAt": 1797168496193
         }
     ]
 }
