@@ -80,16 +80,16 @@
             box-shadow: 0 0 20px rgba(212, 175, 55, 0.15) !important;
         }
         .header-model-thumb-item.portrait {
-            width: 44px;
-            height: 76px;
+            width: 96px;
+            height: 164px;
         }
         .header-model-thumb-item.landscape {
-            width: 76px;
-            height: 44px;
+            width: 164px;
+            height: 96px;
         }
         .header-model-thumb-item.square {
-            width: 52px;
-            height: 52px;
+            width: 112px;
+            height: 112px;
         }
         .header-model-thumb-item .mondrian-thumb {
             aspect-ratio: auto !important;
@@ -147,16 +147,16 @@
                 border-radius: 12px !important;
             }
             .header-model-thumb-item.portrait {
-                width: 36px;
-                height: 62px;
+                width: 78px;
+                height: 132px;
             }
             .header-model-thumb-item.landscape {
-                width: 62px;
-                height: 36px;
+                width: 132px;
+                height: 78px;
             }
             .header-model-thumb-item.square {
-                width: 44px;
-                height: 44px;
+                width: 92px;
+                height: 92px;
             }
         }
     </style>
@@ -416,6 +416,33 @@
             return fallbackIndex % 2 === 0 ? 'portrait' : 'landscape';
         }
 
+        function detectShapeFromImage(imgEl, thumbBox, modelName) {
+            if (!imgEl || !thumbBox) return;
+            const applyDetectedShape = () => {
+                const natW = imgEl.naturalWidth || 0;
+                const natH = imgEl.naturalHeight || 0;
+                if (!natW || !natH) return;
+                const ratio = natW / natH;
+                let detected = 'square';
+                if (ratio < 0.85) {
+                    detected = 'portrait';
+                } else if (ratio > 1.18) {
+                    detected = 'landscape';
+                }
+                thumbBox.classList.remove('portrait', 'landscape', 'square');
+                thumbBox.classList.add(detected);
+                if (modelName) {
+                    modelShapesMap[String(modelName).trim().toLowerCase()] = detected;
+                }
+            };
+
+            if (imgEl.complete && imgEl.naturalWidth > 0) {
+                applyDetectedShape();
+            } else {
+                imgEl.addEventListener('load', applyDetectedShape, { once: true });
+            }
+        }
+
         function openModelVault(modelName) {
             if (!modelName) return;
             window.location.href = `../Model/vault.html?name=${encodeURIComponent(modelName)}`;
@@ -451,6 +478,8 @@
                         const thumbImg = document.createElement('img');
                         thumbImg.src = thumbSrc;
                         thumbImg.alt = modelName;
+
+                        detectShapeFromImage(thumbImg, thumbBox, modelName);
 
                         thumbInner.appendChild(thumbImg);
                         thumbBox.appendChild(thumbInner);
