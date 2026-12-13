@@ -80,16 +80,16 @@
             box-shadow: 0 0 20px rgba(212, 175, 55, 0.15) !important;
         }
         .header-model-thumb-item.portrait {
-            width: 96px;
-            height: 164px;
+            width: 240px;
+            height: 416px;
         }
         .header-model-thumb-item.landscape {
-            width: 164px;
-            height: 96px;
+            width: 416px;
+            height: 240px;
         }
         .header-model-thumb-item.square {
-            width: 112px;
-            height: 112px;
+            width: 280px;
+            height: 280px;
         }
         .header-model-thumb-item .mondrian-thumb {
             aspect-ratio: auto !important;
@@ -117,6 +117,7 @@
             object-fit: cover;
             object-position: center;
             display: block;
+            border-radius: 12px !important;
         }
 
         /* Mobile Responsive Adjustments */
@@ -145,18 +146,20 @@
             }
             .header-model-thumb-item {
                 border-radius: 12px !important;
+                max-width: 100%;
             }
             .header-model-thumb-item.portrait {
-                width: 78px;
-                height: 132px;
+                width: 220px;
+                height: 380px;
             }
             .header-model-thumb-item.landscape {
-                width: 132px;
-                height: 78px;
+                width: 100%;
+                max-width: 380px;
+                height: 220px;
             }
             .header-model-thumb-item.square {
-                width: 92px;
-                height: 92px;
+                width: 260px;
+                height: 260px;
             }
         }
     </style>
@@ -183,7 +186,7 @@
                         <!-- Model+ button set right adjacent to +Title -->
                         <button onclick="openModelPlusModal()" class="model-plus-btn" style="background: rgba(255,255,255,0.15); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750; cursor: pointer; transition: all 0.2s ease;">Model+</button>
                     </div>
-                    <div id="modelTags" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;"></div>
+                    <div id="modelTags" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px;"></div>
                 </div>
             </div>
         </div>
@@ -461,7 +464,7 @@
             if (currentStreamItem && currentStreamItem.models && currentStreamItem.models.length > 0) {
                 currentStreamItem.models.forEach((modelName, idx) => {
                     const thumbSrc = getModelThumbnailUrl(modelName);
-                    if (headerRow && thumbSrc) {
+                    if (tagsContainer && thumbSrc) {
                         const shapeClass = getModelShapeClass(modelName, idx);
                         const thumbBox = document.createElement('div');
                         thumbBox.className = `header-model-thumb-item ${shapeClass}`;
@@ -483,7 +486,7 @@
 
                         thumbInner.appendChild(thumbImg);
                         thumbBox.appendChild(thumbInner);
-                        headerRow.appendChild(thumbBox);
+                        tagsContainer.appendChild(thumbBox);
                     }
                 });
             }
