@@ -65,10 +65,12 @@
             position: relative;
             overflow: hidden;
             flex-shrink: 0;
+            cursor: pointer;
             border-radius: 12px !important;
             border: 1px solid rgba(212, 175, 55, 0.4) !important;
             box-shadow: 0 0 20px rgba(212, 175, 55, 0.15) !important;
             background: rgb(0, 0, 0) !important;
+            margin-bottom: 0 !important;
             aspect-ratio: auto !important;
             transition: none !important;
             transform: none !important;
@@ -99,6 +101,15 @@
             transition: none !important;
             position: relative;
             overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            -webkit-transform: translateZ(0);
+            transform: translateZ(0);
+        }
+        .header-model-thumb-item .mondrian-thumb:hover {
+            transform: none !important;
         }
         .header-model-thumb-item img {
             width: 100%;
@@ -405,6 +416,11 @@
             return fallbackIndex % 2 === 0 ? 'portrait' : 'landscape';
         }
 
+        function openModelVault(modelName) {
+            if (!modelName) return;
+            window.location.href = `../Model/vault.html?name=${encodeURIComponent(modelName)}`;
+        }
+
         function renderModelTags() {
             const tagsContainer = document.getElementById('modelTags');
             tagsContainer.innerHTML = '';
@@ -423,9 +439,14 @@
                         const thumbBox = document.createElement('div');
                         thumbBox.className = `header-model-thumb-item ${shapeClass}`;
                         thumbBox.title = modelName;
+                        thumbBox.onclick = () => openModelVault(modelName);
 
                         const thumbInner = document.createElement('div');
                         thumbInner.className = 'mondrian-thumb';
+                        thumbInner.onclick = (e) => {
+                            e.stopPropagation();
+                            openModelVault(modelName);
+                        };
 
                         const thumbImg = document.createElement('img');
                         thumbImg.src = thumbSrc;
