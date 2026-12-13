@@ -457,21 +457,9 @@
         <div id="paginationBar" style="display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 30px; margin-bottom: 40px;"></div>
 
         <!-- Search Pop Box Modal -->
-        <div id="searchModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; z-index:100;">
+        <div id="searchModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; z-index:100;" onclick="if(event.target===this)closeSearchModal()">
             <div class="control-panel search-popup-panel">
-                <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 14px;">🔍 Search Models</h3>
-                <form id="searchModelForm" onsubmit="event.preventDefault(); applySearchFilter();">
-                    <div style="margin-bottom: 12px;">
-                        <label style="display:block; font-size:0.8rem; color:var(--text-muted); margin-bottom:4px;">Model Name</label>
-                        <input type="text" id="searchModelInput" class="search-popup-input" placeholder="Type model name to search..." autocomplete="off">
-                    </div>
-                    <div id="searchResultsList" class="search-results-list"></div>
-                    <div style="display: flex; gap: 10px; margin-top: 16px;">
-                        <button type="submit" class="btn-primary" style="flex:1; font-family: 'Montserrat', sans-serif;">Show in Grid</button>
-                        <button type="button" onclick="clearSearchFilter()" class="btn-primary" style="background:#333; color:#fff; flex:1; font-family: 'Montserrat', sans-serif;">Clear</button>
-                        <button type="button" onclick="closeSearchModal()" class="btn-primary" style="background:#333; color:#fff; flex:1; font-family: 'Montserrat', sans-serif;">Close</button>
-                    </div>
-                </form>
+                <input type="text" id="searchModelInput" class="search-popup-input" placeholder="Type model name..." autocomplete="off">
             </div>
         </div>
 
@@ -547,7 +535,20 @@
             const searchInput = document.getElementById('searchModelInput');
             if (searchInput) {
                 searchInput.addEventListener('input', () => {
-                    renderSearchResults(searchInput.value.trim());
+                    currentSearchQuery = searchInput.value.trim();
+                    currentPage = 1;
+                    renderModels();
+                });
+                searchInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        currentSearchQuery = searchInput.value.trim();
+                        currentPage = 1;
+                        closeSearchModal();
+                        renderModels();
+                    } else if (e.key === 'Escape') {
+                        closeSearchModal();
+                    }
                 });
             }
 
@@ -616,42 +617,12 @@
             if (!modal || !input) return;
             input.value = currentSearchQuery;
             modal.style.display = 'flex';
-            renderSearchResults(input.value.trim());
             setTimeout(() => input.focus(), 10);
         }
 
         function closeSearchModal() {
             const modal = document.getElementById('searchModal');
             if (modal) modal.style.display = 'none';
-        }
-
-        function renderSearchResults(query) {
-            const listEl = document.getElementById('searchResultsList');
-            if (!listEl) return;
-            const models = (typeof ModelStorageDB !== 'undefined' ? ModelStorageDB.getModels() : []) || [];
-            const q = (query || '').toLowerCase();
-            const matches = models
-                .map((m, idx) => ({ ...m, originalIndex: idx }))
-                .filter(m => !q || (m.name && m.name.toLowerCase().includes(q)))
-                .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
-
-            listEl.innerHTML = '';
-            if (matches.length === 0) {
-                listEl.innerHTML = `<div style="color: var(--text-muted); font-size: 0.8rem; padding: 8px 4px; text-align: center;">No matching models found.</div>`;
-                return;
-            }
-
-            matches.slice(0, 25).forEach((m) => {
-                const item = document.createElement('button');
-                item.type = 'button';
-                item.className = 'search-result-item';
-                item.innerHTML = `<span>${m.name}</span><span style="opacity: 0.7; font-size: 0.72rem;">Open →</span>`;
-                item.onclick = () => {
-                    closeSearchModal();
-                    openAlbums(encodeURIComponent(m.name));
-                };
-                listEl.appendChild(item);
-            });
         }
 
         function applySearchFilter() {
@@ -667,7 +638,6 @@
             if (input) input.value = '';
             currentSearchQuery = '';
             currentPage = 1;
-            renderSearchResults('');
             renderModels();
         }
 
