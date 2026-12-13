@@ -905,6 +905,12 @@
             "thumbnail": "https://i.postimg.cc/5yjj83kh/Alexa-Grace.jpg",
             "shape": "portrait",
             "createdAt": 1797145801990
+        },
+        {
+            "name": "Alexa Nova",
+            "thumbnail": "https://i.postimg.cc/SRjjcrvb/Alexa-Nova.jpg",
+            "shape": "portrait",
+            "createdAt": 1797145840490
         }
     ]
 }
