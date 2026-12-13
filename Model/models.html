@@ -554,16 +554,17 @@
 
             document.getElementById('updateThumbForm').addEventListener('submit', (e) => {
                 e.preventDefault();
+                const targetIndex = modelIndexToUpdateThumb;
                 const newUrl = document.getElementById('newThumbUrl').value.trim();
-                if (modelIndexToUpdateThumb !== null && newUrl) {
+                if (targetIndex !== null && newUrl) {
                     const img = new Image();
                     img.src = newUrl;
                     img.onload = () => {
                         const shape = img.height > img.width ? 'portrait' : (img.width > img.height ? 'landscape' : 'square');
-                        updateModelThumb(modelIndexToUpdateThumb, newUrl, shape);
+                        updateModelThumb(targetIndex, newUrl, shape);
                     };
                     img.onerror = () => {
-                        updateModelThumb(modelIndexToUpdateThumb, newUrl, 'square');
+                        updateModelThumb(targetIndex, newUrl, 'square');
                     };
                 }
                 closeUpdateThumbModal();
@@ -669,10 +670,29 @@
         async function updateModelThumb(index, newUrl, shape) {
             if (typeof ModelStorageDB !== 'undefined') {
                 const models = ModelStorageDB.getModels() || [];
-                if (models[index]) {
-                    models[index].thumbnail = newUrl;
-                    models[index].shape = shape;
+                const targetModel = models[index];
+                if (targetModel) {
+                    const updatedName = targetModel.name;
+                    const updatedCreatedAt = targetModel.createdAt || Date.now();
+                    const prevModelNameVal = document.getElementById('modelName').value;
+                    const prevModelThumbVal = document.getElementById('modelThumb').value;
+
+                    models.splice(index, 1);
                     await ModelStorageDB.saveAndSyncModels(models, true);
+
+                    document.getElementById('modelName').value = updatedName;
+                    document.getElementById('modelThumb').value = newUrl;
+                    await saveModel(updatedName, newUrl, shape);
+
+                    const refreshedModels = ModelStorageDB.getModels() || [];
+                    const idx = refreshedModels.findIndex(m => m.name === updatedName && m.thumbnail === newUrl);
+                    if (idx !== -1) {
+                        refreshedModels[idx].createdAt = updatedCreatedAt;
+                        await ModelStorageDB.saveAndSyncModels(refreshedModels, true);
+                    }
+
+                    document.getElementById('modelName').value = prevModelNameVal;
+                    document.getElementById('modelThumb').value = prevModelThumbVal;
                 }
             }
 
@@ -804,7 +824,8 @@
 
         function openUpdateThumbModal(index) {
             modelIndexToUpdateThumb = index;
-            document.getElementById('newThumbUrl').value = '';
+            const models = (typeof ModelStorageDB !== 'undefined' ? ModelStorageDB.getModels() : []) || [];
+            document.getElementById('newThumbUrl').value = (models[index] && models[index].thumbnail) ? models[index].thumbnail : '';
             document.getElementById('updateThumbModal').style.display = 'flex';
         }
 
