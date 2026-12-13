@@ -65,9 +65,17 @@
             position: relative;
             overflow: hidden;
             flex-shrink: 0;
-            border-radius: 20px;
-            border: 1px solid var(--card-border);
-            background: #000;
+            border-radius: 12px !important;
+            border: 1px solid rgba(212, 175, 55, 0.4) !important;
+            box-shadow: 0 0 20px rgba(212, 175, 55, 0.15) !important;
+            background: rgb(0, 0, 0) !important;
+            aspect-ratio: auto !important;
+            transition: none !important;
+            transform: none !important;
+        }
+        .header-model-thumb-item:hover {
+            transform: none !important;
+            box-shadow: 0 0 20px rgba(212, 175, 55, 0.15) !important;
         }
         .header-model-thumb-item.portrait {
             width: 44px;
@@ -80,6 +88,17 @@
         .header-model-thumb-item.square {
             width: 52px;
             height: 52px;
+        }
+        .header-model-thumb-item .mondrian-thumb {
+            aspect-ratio: auto !important;
+            height: 100% !important;
+            width: 100% !important;
+            will-change: transform;
+            border-radius: 12px !important;
+            background: rgb(0, 0, 0) !important;
+            transition: none !important;
+            position: relative;
+            overflow: hidden;
         }
         .header-model-thumb-item img {
             width: 100%;
@@ -114,7 +133,7 @@
                 font-size: 1.1rem !important;
             }
             .header-model-thumb-item {
-                border-radius: 12px;
+                border-radius: 12px !important;
             }
             .header-model-thumb-item.portrait {
                 width: 36px;
@@ -405,11 +424,15 @@
                         thumbBox.className = `header-model-thumb-item ${shapeClass}`;
                         thumbBox.title = modelName;
 
+                        const thumbInner = document.createElement('div');
+                        thumbInner.className = 'mondrian-thumb';
+
                         const thumbImg = document.createElement('img');
                         thumbImg.src = thumbSrc;
                         thumbImg.alt = modelName;
 
-                        thumbBox.appendChild(thumbImg);
+                        thumbInner.appendChild(thumbImg);
+                        thumbBox.appendChild(thumbInner);
                         headerRow.appendChild(thumbBox);
                     }
                 });
