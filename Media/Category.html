@@ -16,18 +16,18 @@
     <style>
         .nav-bar-compact {
             display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 2px;
             margin-bottom: 20px;
             max-width: 1700px;
             margin-left: auto;
             margin-right: auto;
         }
-        @media(max-width: 900px) { .nav-bar-compact { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        @media(max-width: 900px) { .nav-bar-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media(max-width: 500px) {
             .nav-bar-compact {
                 display: grid;
-                grid-template-columns: repeat(4, minmax(0, 1fr));
+                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: 2px;
                 margin-bottom: 20px;
                 max-width: 100% !important;
@@ -407,10 +407,9 @@
 </head>
 <body>
     <div class="site-container">
-        <!-- Compact Top Nav Bar (Models, original Stream +, and Logout removed; Category + added) -->
+        <!-- Compact Top Nav Bar (Photostream removed) -->
         <div class="nav-bar-compact">
             <a href="../index.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Home</div></a>
-            <a href="../Image/photostream.html" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.1rem; font-weight: 800;" title="Photostream">★</div></a>
             <a href="javascript:void(0)" onclick="openAddThumbModal()" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.2rem; font-weight: 900;" title="Add Thumbnail URL">+</div></a>
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1rem; font-weight: 800;" title="Search">🔍</div></a>
         </div>
@@ -418,13 +417,10 @@
         <div class="home-grid" id="streamsGrid"></div>
         <div class="pagination-bar" id="paginationBar"></div>
 
-        <!-- Add Thumbnail URL Modal Popup (Same style as Search Modal) -->
+        <!-- Add Thumbnail URL Modal Popup (Same style as Search Modal; title box removed) -->
         <div id="addThumbModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; z-index:100;">
             <div class="control-panel" style="width: 100%; max-width: 400px; position:relative; background:#111; border:1px solid var(--card-border, #333); padding:24px; border-radius:16px; box-sizing:border-box;">
                 <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 16px; color:#fff; font-family:'Plus Jakarta Sans', sans-serif;">Add Category Thumbnail</h3>
-                <div style="margin-bottom: 12px;">
-                    <input type="text" id="thumbTitleInput" placeholder="Enter title..." style="width:100%; padding:10px 14px; background:#000; border:1px solid var(--card-border, #333); color:#fff; border-radius:8px; font-family:'Plus Jakarta Sans', sans-serif; font-size:0.9rem; box-sizing:border-box;">
-                </div>
                 <div style="margin-bottom: 20px;">
                     <input type="url" id="thumbUrlInput" placeholder="Paste thumbnail image URL..." style="width:100%; padding:10px 14px; background:#000; border:1px solid var(--card-border, #333); color:#fff; border-radius:8px; font-family:'Plus Jakarta Sans', sans-serif; font-size:0.9rem; box-sizing:border-box;">
                 </div>
@@ -461,9 +457,7 @@
 
         function openAddThumbModal() {
             document.getElementById('addThumbModal').style.display = 'flex';
-            const titleInput = document.getElementById('thumbTitleInput');
             const urlInput = document.getElementById('thumbUrlInput');
-            titleInput.value = '';
             urlInput.value = '';
             urlInput.focus();
         }
@@ -482,26 +476,10 @@
                 }
             } catch (e) {}
 
-            let baseStreams = [];
-            if (typeof StorageDB !== 'undefined' && typeof StorageDB.getVideoStreams === 'function') {
-                baseStreams = StorageDB.getVideoStreams() || [];
-            } else if (typeof StorageDB !== 'undefined' && typeof StorageDB.getStreams === 'function') {
-                baseStreams = StorageDB.getStreams() || [];
-            } else {
-                try {
-                    const rawLocal = localStorage.getItem('video_portal_streams_db') || localStorage.getItem('portal_videos') || localStorage.getItem('videos_db');
-                    if (rawLocal) {
-                        const parsed = JSON.parse(rawLocal);
-                        baseStreams = Array.isArray(parsed) ? parsed : (parsed.streams || parsed.videos || []);
-                    }
-                } catch (e) {}
-            }
-
-            return [...baseStreams, ...localCategoryItems];
+            return localCategoryItems;
         }
 
         function saveCategoryThumbnail() {
-            const titleVal = document.getElementById('thumbTitleInput').value.trim();
             const urlVal = document.getElementById('thumbUrlInput').value.trim();
 
             if (!urlVal) {
@@ -519,7 +497,6 @@
             } catch (e) {}
 
             existing.push({
-                title: titleVal || 'Category Item',
                 "thumbnail": urlVal,
                 createdAt: Date.now()
             });
@@ -596,7 +573,8 @@
             const filteredStreams = allStreams.filter(stream => {
                 if (!currentSearchQuery) return true;
                 const titleMatch = stream.title && stream.title.toLowerCase().includes(currentSearchQuery);
-                return titleMatch;
+                const thumbMatch = stream.thumbnail && stream.thumbnail.toLowerCase().includes(currentSearchQuery);
+                return Boolean(titleMatch || thumbMatch);
             });
 
             if (filteredStreams.length === 0) {
