@@ -681,28 +681,27 @@
             const activeSubhead = getSelectedSubheadName();
             if (activeSubhead) {
                 const subItems = getJsonSubheadItems(activeSubhead);
-                if (subItems.length > 0) return subItems;
+                let localSubItems = [];
                 try {
                     const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
                     if (rawSub) {
                         const parsedSub = JSON.parse(rawSub);
-                        if (Array.isArray(parsedSub)) return parsedSub;
+                        if (Array.isArray(parsedSub)) localSubItems = parsedSub;
                     }
                 } catch (e) {}
-                return [];
+                return subItems.length > 0 ? subItems : localSubItems;
             }
 
             const frontItems = getJsonFrontPageItems();
-            if (frontItems.length > 0) return frontItems;
-
+            let localItems = [];
             try {
                 const rawItems = localStorage.getItem(CATEGORY_STORAGE_KEY);
                 if (rawItems) {
                     const parsed = JSON.parse(rawItems);
-                    if (Array.isArray(parsed)) return parsed;
+                    if (Array.isArray(parsed)) localItems = parsed;
                 }
             } catch (e) {}
-            return [];
+            return frontItems.length > 0 ? frontItems : localItems;
         }
 
         function getMovieTagUrlFromActiveSubhead(activeSubhead) {
@@ -844,6 +843,18 @@
                     const img = document.createElement('img');
                     img.src = item.thumbnail;
                     img.alt = item.title || '';
+                    img.className = 'lazy-thumb';
+                    img.onload = () => {
+                        if (!img.naturalHeight) return;
+                        const ratio = img.naturalWidth / img.naturalHeight;
+                        if (ratio < 0.85) {
+                            card.className = 'mondrian-card portrait';
+                        } else if (ratio > 1.25) {
+                            card.className = 'mondrian-card landscape';
+                        } else {
+                            card.className = 'mondrian-card square';
+                        }
+                    };
                     thumbDiv.appendChild(img);
                 } else {
                     const label = document.createElement('span');
