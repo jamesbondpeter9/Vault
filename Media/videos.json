@@ -1,18 +1,3 @@
 {
-    "streams": [
-        {
-            "title": "AB",
-            "url": "https://s4.bigcdn.cc/pubs/6b20080a7342e4.90103291/1080.mp4",
-            "thumbnail": "https://i.postimg.cc/hPj5G2Bx/5.jpg",
-            "models": [
-                "Aaliyah Hadid"
-            ],
-            "studios": [
-                "Movie",
-                "Shan"
-            ],
-            "type": "stream",
-            "createdAt": 1797261379677
-        }
-    ]
+    "streams": []
 }
