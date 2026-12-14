@@ -669,17 +669,39 @@
             }));
         }
 
-        function getMovieTagPageUrl(thumbnailName) {
-            const cleanName = String(thumbnailName || '').trim();
+        function resolveMovieTagTarget(activeSubhead) {
+            const segments = String(activeSubhead || '').split('/').map(s => s.trim()).filter(Boolean);
+            const currentThumbName = segments.length > 0 ? segments[segments.length - 1] : String(activeSubhead || '').trim();
+            const currentJson = loadCachedCategoryJson();
+
+            let matchedMovieTag = currentThumbName;
+            const lowerTarget = currentThumbName.toLowerCase();
+
+            for (const entry of currentJson.studio) {
+                if (!entry) continue;
+                const entryTitle = entry.title ? String(entry.title).trim() : '';
+                if (entryTitle && entryTitle.toLowerCase() === lowerTarget) {
+                    matchedMovieTag = entry.movieTag || entry.movie || entryTitle;
+                    break;
+                }
+                if (Array.isArray(entry.subhead)) {
+                    const matchedSub = entry.subhead.find(sub => sub && sub.title && String(sub.title).trim().toLowerCase() === lowerTarget);
+                    if (matchedSub) {
+                        matchedMovieTag = matchedSub.movieTag || matchedSub.movie || String(matchedSub.title).trim();
+                        break;
+                    }
+                }
+            }
+
             const pathname = window.location.pathname || '';
             const lowerPath = pathname.toLowerCase();
             const mediaIdx = lowerPath.indexOf('/media/');
             if (mediaIdx !== -1) {
                 const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
                 const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
-                return `${origin}${baseMediaPrefix}/movietag.html?name=${encodeURIComponent(cleanName)}`;
+                return `${origin}${baseMediaPrefix}/movietag.html?name=${encodeURIComponent(matchedMovieTag)}&movie=${encodeURIComponent(matchedMovieTag)}`;
             }
-            return `movietag.html?name=${encodeURIComponent(cleanName)}`;
+            return `movietag.html?name=${encodeURIComponent(matchedMovieTag)}&movie=${encodeURIComponent(matchedMovieTag)}`;
         }
 
         function openDedicatedThumbnailPage(stream, index) {
@@ -712,16 +734,13 @@
 
             featuredSquares.style.display = 'grid';
 
-            const segments = String(activeSubhead).split('/').map(s => s.trim()).filter(Boolean);
-            const currentThumbName = segments.length > 0 ? segments[segments.length - 1] : String(activeSubhead).trim();
-            const movieTagUrl = getMovieTagPageUrl(currentThumbName);
-
+            const movieTagUrl = resolveMovieTagTarget(activeSubhead);
             const albumsLink = document.getElementById('albumsTagLink');
             if (albumsLink) {
                 albumsLink.href = movieTagUrl;
                 albumsLink.onclick = (e) => {
                     e.preventDefault();
-                    window.location.href = getMovieTagPageUrl(currentThumbName);
+                    window.location.href = resolveMovieTagTarget(activeSubhead);
                 };
             }
 
@@ -730,7 +749,7 @@
                 featThumb1.style.cursor = 'pointer';
                 featThumb1.onclick = (e) => {
                     if (e.target && e.target.closest('a')) return;
-                    window.location.href = getMovieTagPageUrl(currentThumbName);
+                    window.location.href = resolveMovieTagTarget(activeSubhead);
                 };
             }
         }
