@@ -217,13 +217,22 @@
                 console.warn('Media/videos.json tagging collection error:', e);
             }
 
-            const taggedFromMediaJson = mediaJsonStreams.filter(stream => {
+            const hasMovieAndThumbnailTitle = (stream) => {
                 if (!stream) return false;
                 const studioList = Array.isArray(stream.studios)
                     ? stream.studios
                     : (stream.studio ? [stream.studio] : []);
-                return studioList.some(st => st && targetNamesLower.has(String(st).trim().toLowerCase()));
-            });
+                const studiosLower = studioList.filter(Boolean).map(st => String(st).trim().toLowerCase());
+                const hasMovie = studiosLower.includes('movie');
+                if (!hasMovie) return false;
+
+                const thumbTitle = String(stream.thumbnailTitle || stream.thumbnail_title || stream.title || '').trim().toLowerCase();
+                const matchesTitle = targetNamesLower.size === 0 || (thumbTitle && targetNamesLower.has(thumbTitle));
+                const matchesStudio = studiosLower.some(st => targetNamesLower.has(st));
+                return matchesStudio || matchesTitle;
+            };
+
+            const taggedFromMediaJson = mediaJsonStreams.filter(stream => hasMovieAndThumbnailTitle(stream));
 
             taggedFromMediaJson.forEach(taggedStream => {
                 const exists = allStreams.some(
@@ -234,13 +243,7 @@
                 }
             });
 
-            const matchedStreams = allStreams.filter(stream => {
-                if (!stream) return false;
-                const studioList = Array.isArray(stream.studios)
-                    ? stream.studios
-                    : (stream.studio ? [stream.studio] : []);
-                return studioList.some(st => st && targetNamesLower.has(String(st).trim().toLowerCase()));
-            });
+            const matchedStreams = allStreams.filter(stream => hasMovieAndThumbnailTitle(stream));
 
             const grid = document.getElementById('tagGrid');
             if (matchedStreams.length === 0) {
