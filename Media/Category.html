@@ -500,6 +500,12 @@
         const CATEGORY_JSON_CACHE_KEY = 'video_portal_category_json_cache';
         let categoryJsonData = { studio: [] };
 
+        const VIDEOS_JSON_PATH = './videos.json';
+        const MEDIA_VIDEOS_JSON_PATH = '/Media/videos.json';
+        const VIDEOS_JSON_CACHE_KEY = 'video_portal_videos_json_cache';
+        let videosJsonData = { streams: [] };
+        let distributedVideosByTag = { movie: {}, video: {} };
+
         function getActiveSubheadOrThumbId() {
             const params = new URLSearchParams(window.location.search);
             const paramSubhead = params.get('subhead') || params.get('name') || params.get('thumbId') || params.get('thumb') || '';
@@ -613,6 +619,153 @@
                 } catch (e) {}
             }
             return categoryJsonData;
+        }
+
+        function getMediaVideosJsonCandidates() {
+            const candidates = [];
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const prefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                candidates.push(`${prefix}/videos.json`);
+            }
+            candidates.push(MEDIA_VIDEOS_JSON_PATH);
+            candidates.push(VIDEOS_JSON_PATH);
+            return Array.from(new Set(candidates));
+        }
+
+        function normalizeVideosJsonPayload(rawData) {
+            if (rawData && Array.isArray(rawData.streams)) {
+                return {
+                    streams: rawData.streams.map((st, idx) => ({
+                        title: st && st.title ? String(st.title) : '',
+                        url: st && st.url ? String(st.url) : '',
+                        thumbnail: st && st.thumbnail ? String(st.thumbnail) : '',
+                        models: Array.isArray(st && st.models) ? st.models.map((m) => String(m)) : [],
+                        studios: Array.isArray(st && st.studios) ? st.studios.map((s) => String(s)) : [],
+                        type: st && st.type ? String(st.type) : 'stream',
+                        createdAt: st && st.createdAt ? st.createdAt : idx + 1
+                    }))
+                };
+            }
+            return { streams: [] };
+        }
+
+        function loadCachedVideosJson() {
+            try {
+                const cachedRaw = localStorage.getItem(VIDEOS_JSON_CACHE_KEY);
+                if (cachedRaw) {
+                    videosJsonData = normalizeVideosJsonPayload(JSON.parse(cachedRaw));
+                }
+            } catch (e) {}
+            return videosJsonData;
+        }
+
+        function saveCachedVideosJson(dataObj) {
+            videosJsonData = normalizeVideosJsonPayload(dataObj);
+            try {
+                localStorage.setItem(VIDEOS_JSON_CACHE_KEY, JSON.stringify(videosJsonData));
+            } catch (e) {}
+            return videosJsonData;
+        }
+
+        function collectKnownCreatedPageNames() {
+            const names = new Set();
+            const currentJson = loadCachedCategoryJson();
+            if (currentJson && Array.isArray(currentJson.studio)) {
+                currentJson.studio.forEach((entry) => {
+                    if (entry && entry.title) names.add(String(entry.title).trim().toLowerCase());
+                    if (entry && entry.id) names.add(String(entry.id).trim().toLowerCase());
+                    if (entry && Array.isArray(entry.subhead)) {
+                        entry.subhead.forEach((sub) => {
+                            if (sub && sub.title) names.add(String(sub.title).trim().toLowerCase());
+                            if (sub && sub.id) names.add(String(sub.id).trim().toLowerCase());
+                        });
+                    }
+                });
+            }
+            return names;
+        }
+
+        function distributeVideosByTagging() {
+            const movieMap = {};
+            const videoMap = {};
+            const knownPages = collectKnownCreatedPageNames();
+            const streams = (videosJsonData && Array.isArray(videosJsonData.streams)) ? videosJsonData.streams : [];
+
+            streams.forEach((stream) => {
+                const studios = Array.isArray(stream.studios) ? stream.studios.map((s) => String(s).trim()).filter(Boolean) : [];
+                const lowerStudios = studios.map((s) => s.toLowerCase());
+                const hasMovie = lowerStudios.includes('movie');
+                const hasVideo = lowerStudios.includes('video');
+
+                const thumbPageCandidates = studios.filter((s) => {
+                    const low = s.toLowerCase();
+                    return low !== 'movie' && low !== 'video';
+                });
+
+                const matchedPageName = thumbPageCandidates.find((cand) => knownPages.has(cand.toLowerCase()))
+                    || thumbPageCandidates[0]
+                    || '';
+
+                if (!matchedPageName) return;
+
+                const key = matchedPageName.toLowerCase();
+
+                if (hasMovie) {
+                    if (!movieMap[key]) {
+                        movieMap[key] = { pageName: matchedPageName, items: [] };
+                    }
+                    movieMap[key].items.push(stream);
+                }
+
+                if (hasVideo) {
+                    if (!videoMap[key]) {
+                        videoMap[key] = { pageName: matchedPageName, items: [] };
+                    }
+                    videoMap[key].items.push(stream);
+                }
+            });
+
+            distributedVideosByTag = { movie: movieMap, video: videoMap };
+            return distributedVideosByTag;
+        }
+
+        async function loadVideosJsonFromFile() {
+            loadCachedVideosJson();
+            const candidates = getMediaVideosJsonCandidates();
+            for (const jsonUrl of candidates) {
+                try {
+                    const response = await fetch(`${jsonUrl}?t=${Date.now()}`, { cache: 'no-store' });
+                    if (response && response.ok) {
+                        const fileJson = await response.json();
+                        const normalizedFile = normalizeVideosJsonPayload(fileJson);
+                        const hasFileItems = normalizedFile.streams.length > 0;
+                        const hasCachedItems = videosJsonData.streams.length > 0;
+                        if (hasFileItems || !hasCachedItems) {
+                            saveCachedVideosJson(normalizedFile);
+                        }
+                        if (hasFileItems) {
+                            break;
+                        }
+                    }
+                } catch (e) {}
+            }
+            distributeVideosByTagging();
+            return videosJsonData;
+        }
+
+        function getDistributedStreamsForThumb(tagType, thumbName, subheadTitleName) {
+            distributeVideosByTagging();
+            const bucket = tagType === 'movie' ? distributedVideosByTag.movie : distributedVideosByTag.video;
+            const candidates = [thumbName, subheadTitleName].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+            for (const cand of candidates) {
+                if (bucket[cand] && Array.isArray(bucket[cand].items) && bucket[cand].items.length > 0) {
+                    return bucket[cand].items;
+                }
+            }
+            return [];
         }
 
         function persistCategoryJsonToFile(dataObj) {
@@ -781,11 +934,16 @@
             const effectiveThumb = tagName !== undefined ? tagName : selectedThumbnailName;
             const effectiveSubheadTitle = subheadTitleName !== undefined ? subheadTitleName : selectedSubheadTitleName;
 
+            const movieStreams = getDistributedStreamsForThumb('movie', effectiveThumb, effectiveSubheadTitle);
+            const videoStreams = getDistributedStreamsForThumb('video', effectiveThumb, effectiveSubheadTitle);
+
             if (albumsTagLink) {
                 albumsTagLink.href = getTagForMovieTagLink(effectiveThumb, effectiveSubheadTitle);
+                albumsTagLink.textContent = movieStreams.length > 0 ? `Movies (${movieStreams.length})` : 'Movies';
             }
             if (videoTagLink) {
                 videoTagLink.href = getTagForVideoTagLink(effectiveThumb, effectiveSubheadTitle);
+                videoTagLink.textContent = videoStreams.length > 0 ? `Videos (${videoStreams.length})` : 'Videos';
             }
 
             if (featuredSquares) {
@@ -817,11 +975,18 @@
                 }
             }
 
+            const matchedMovieStreams = getDistributedStreamsForThumb('movie', thumbIdentifier, activeSubhead);
+            const matchedVideoStreams = getDistributedStreamsForThumb('video', thumbIdentifier, activeSubhead);
+
             if (!activeSubhead) {
                 if (hasSubheadThumbnails) {
                     const thumbId = encodeURIComponent(targetSubhead);
                     const baseUrl = window.location.href.split('#')[0].split('?')[0];
                     window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
+                } else if (matchedMovieStreams.length > 0 && matchedVideoStreams.length === 0) {
+                    window.location.href = getTagForMovieTagLink(thumbIdentifier, '');
+                } else if (matchedVideoStreams.length > 0 && matchedMovieStreams.length === 0) {
+                    window.location.href = getTagForVideoTagLink(thumbIdentifier, '');
                 } else {
                     selectedThumbnailName = thumbIdentifier;
                     selectedSubheadTitleName = '';
@@ -930,6 +1095,7 @@
             } catch (e) {}
 
             appendItemToCategoryJson(newItem, activeSubhead);
+            distributeVideosByTagging();
 
             currentPage = 1;
             closeAddThumbModal();
@@ -1014,6 +1180,7 @@
             }
 
             await loadCategoryJsonFromFile();
+            await loadVideosJsonFromFile();
 
             const params = new URLSearchParams(window.location.search);
             const featureParam = params.get('feature');
