@@ -532,7 +532,13 @@
         function autoAdjustCardForLogo(card, img) {
             if (!card || !img || !img.naturalWidth || !img.naturalHeight) return;
 
-            const ratio = img.naturalWidth / img.naturalHeight;
+            const natW = img.naturalWidth;
+            const natH = img.naturalHeight;
+            const ratio = natW / natH;
+
+            card.dataset.resWidth = String(natW);
+            card.dataset.resHeight = String(natH);
+            card.dataset.resRatio = ratio.toFixed(4);
 
             if (ratio < 0.85) {
                 card.className = 'mondrian-card portrait';
@@ -542,13 +548,22 @@
                 card.className = 'mondrian-card square';
             }
 
-            const cardWidth = card.clientWidth || card.getBoundingClientRect().width || window.innerWidth;
-            if (cardWidth > 0) {
-                const naturalProportionHeight = cardWidth / ratio;
-                const halfHeight = Math.max(48, Math.round(naturalProportionHeight * 0.5));
-                card.style.setProperty('aspect-ratio', 'auto', 'important');
-                card.style.setProperty('height', `${halfHeight}px`, 'important');
-            }
+            const grid = card.parentElement || document.getElementById('streamsGrid');
+            const availableWidth = (grid && grid.clientWidth)
+                ? grid.clientWidth
+                : (card.clientWidth || card.getBoundingClientRect().width || window.innerWidth);
+
+            const targetWidth = Math.max(1, Math.min(natW, availableWidth));
+            const exactScaledHeight = targetWidth * (natH / natW);
+            const halfHeight = Math.max(36, Math.round(exactScaledHeight * 0.5));
+
+            card.style.setProperty('width', `${targetWidth}px`, 'important');
+            card.style.setProperty('max-width', '100%', 'important');
+            card.style.setProperty('aspect-ratio', `${natW} / ${natH * 2}`, 'important');
+            card.style.setProperty('height', `${halfHeight}px`, 'important');
+
+            img.style.setProperty('width', `${targetWidth}px`, 'important');
+            img.style.setProperty('height', `${halfHeight}px`, 'important');
         }
 
         function runAutomatedThumbnailHeightSync() {
