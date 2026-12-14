@@ -264,7 +264,6 @@
             font-weight: 700;
             cursor: pointer;
             transition: all 0.2s ease;
-            text-decoration: none;
             display: inline-block;
             font-family: inherit;
         }
@@ -327,8 +326,8 @@
                                 <span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No studios in category</span>
                             </div>
                             <div id="fixedStudioTypeTags" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">
-                                <a href="movietag.html" class="tag-pill">Movie</a>
-                                <a href="videotag.html" class="tag-pill">Video</a>
+                                <div class="tag-pill" data-fixed-studio-tag="Movie" onclick="toggleFixedStudioTag('Movie', this)">Movie</div>
+                                <div class="tag-pill" data-fixed-studio-tag="Video" onclick="toggleFixedStudioTag('Video', this)">Video</div>
                             </div>
                         </div>
 
@@ -373,6 +372,30 @@
         let selectedStudios = [];
         let studioLetterFilter = 'ALL';
         let studioSearchQuery = '';
+
+        function toggleFixedStudioTag(tagName, el) {
+            if (selectedStudios.includes(tagName)) {
+                selectedStudios = selectedStudios.filter(s => s !== tagName);
+                if (el) el.classList.remove('selected');
+            } else {
+                selectedStudios.push(tagName);
+                if (el) el.classList.add('selected');
+            }
+            syncFixedStudioTagsUI();
+        }
+
+        function syncFixedStudioTagsUI() {
+            const fixedContainer = document.getElementById('fixedStudioTypeTags');
+            if (!fixedContainer) return;
+            fixedContainer.querySelectorAll('[data-fixed-studio-tag]').forEach(pill => {
+                const tagName = pill.getAttribute('data-fixed-studio-tag');
+                if (selectedStudios.includes(tagName)) {
+                    pill.classList.add('selected');
+                } else {
+                    pill.classList.remove('selected');
+                }
+            });
+        }
 
         function handleStudioTagSearch(query) {
             studioSearchQuery = (query || '').trim().toLowerCase();
@@ -514,6 +537,7 @@
             if (!studioItems || studioItems.length === 0) {
                 container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No studios in category</span>`;
                 azBar.innerHTML = '';
+                syncFixedStudioTagsUI();
                 return;
             }
 
@@ -576,6 +600,7 @@
                         ? `No studios matching '${studioSearchQuery}'`
                         : `No studios starting with '${studioLetterFilter}'`);
                 container.innerHTML += `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
+                syncFixedStudioTagsUI();
                 return;
             }
 
@@ -603,6 +628,8 @@
                 };
                 container.appendChild(tag);
             });
+
+            syncFixedStudioTagsUI();
         }
 
         document.addEventListener('DOMContentLoaded', async () => {
