@@ -162,6 +162,7 @@
             if (allStreams.length === 0) {
                 try {
                     const localData = localStorage.getItem('video_portal_streams_db')
+                        || localStorage.getItem('video_portal_videos_json_cache')
                         || localStorage.getItem('portal_streams')
                         || localStorage.getItem('portal_videos')
                         || localStorage.getItem('streams');
@@ -174,32 +175,28 @@
                 }
             }
 
-            // 3. Direct Fetch Fallback: Load directly from Media/videos.json if needed
-            if (allStreams.length === 0) {
-                try {
-                    const res = await fetch('./videos.json');
-                    if (res.ok) {
-                        const data = await res.json();
-                        allStreams = Array.isArray(data) ? data : (data.streams || data.videos || []);
-                    }
-                } catch (e) {
-                    console.warn('Direct JSON fetch fallback error:', e);
-                }
-            }
-
             const params = new URLSearchParams(window.location.search);
-            const rawTag = decodeURIComponent(params.get('name') ?? params.get('subhead') ?? '').trim();
+            const rawTag = decodeURIComponent(
+                params.get('tag')
+                ?? params.get('name')
+                ?? params.get('subhead')
+                ?? ''
+            ).trim();
+            const rawSubheadTitle = decodeURIComponent(params.get('subheadTitle') ?? '').trim();
+            const rawHeaderTitle = decodeURIComponent(params.get('headerTitle') ?? '').trim();
+
             const rawTagMode = String(
                 params.get('tagType')
-                ?? params.get('tag')
                 ?? params.get('type')
                 ?? params.get('mode')
                 ?? localStorage.getItem('stream_tag_mode')
                 ?? ''
             ).trim().toLowerCase();
+
             // Support nested paths like "Studio / Subhead" by matching the active leaf or any segment
             const tagSegments = rawTag.split('/').map(s => s.trim()).filter(Boolean);
-            const displayTagName = tagSegments.length > 0 ? tagSegments[tagSegments.length - 1] : rawTag;
+            const leafTagName = tagSegments.length > 0 ? tagSegments[tagSegments.length - 1] : rawTag;
+            const displayTagName = rawHeaderTitle || rawSubheadTitle || leafTagName || rawTag;
 
             if (displayTagName) {
                 document.getElementById('tagTitle').textContent = `${displayTagName} - Movies`;
@@ -207,14 +204,16 @@
             }
 
             const targetNamesLower = new Set(
-                [rawTag, displayTagName].filter(Boolean).map(v => v.toLowerCase())
+                [rawTag, leafTagName, rawSubheadTitle, ...tagSegments]
+                    .filter(Boolean)
+                    .map(v => v.toLowerCase())
             );
 
             // Collect tagged streams directly from Media/videos.json (via ./videos.json inside Media/)
             let mediaJsonStreams = [];
             try {
-                const mediaRes = await fetch('./videos.json');
-                const targetRes = mediaRes.ok ? mediaRes : await fetch('../Media/videos.json');
+                const mediaRes = await fetch(`./videos.json?t=${Date.now()}`, { cache: 'no-store' });
+                const targetRes = mediaRes.ok ? mediaRes : await fetch(`../Media/videos.json?t=${Date.now()}`, { cache: 'no-store' });
                 if (targetRes && targetRes.ok) {
                     const mediaData = await targetRes.json();
                     mediaJsonStreams = Array.isArray(mediaData)
@@ -228,10 +227,16 @@
             const getStudioNames = (stream) => {
                 const rawStudios = [];
                 if (Array.isArray(stream.studios)) rawStudios.push(...stream.studios);
+                if (typeof stream.studios === 'string') rawStudios.push(...stream.studios.split(','));
                 if (stream.studio) rawStudios.push(stream.studio);
                 if (stream.studioName) rawStudios.push(stream.studioName);
                 if (stream.studio_name) rawStudios.push(stream.studio_name);
                 return rawStudios.filter(Boolean).map(st => String(st).trim());
+            };
+
+            const isMovieTagValue = (val) => {
+                const low = String(val || '').trim().toLowerCase();
+                return low === 'movie' || low === 'movies' || low === 'movie tag';
             };
 
             const hasMovieAndThumbnailTitle = (stream) => {
@@ -240,32 +245,25 @@
 
                 const studioNames = getStudioNames(stream);
                 const studiosLower = studioNames.map(st => st.toLowerCase());
-                const streamTagType = String(stream.tagType || stream.tag_type || stream.tagMode || '').trim().toLowerCase();
+                const streamTagType = String(stream.tagType || stream.tag_type || stream.tagMode || stream.type || '').trim().toLowerCase();
 
                 const isStudioMode = rawTagMode === 'studio'
                     || rawTagMode === 'tag studio'
                     || streamTagType === 'studio';
-                const isMovieMode = rawTagMode === 'movie'
-                    || rawTagMode === 'tag movie'
-                    || streamTagType === 'movie'
-                    || (!isStudioMode && studiosLower.includes('movie'));
 
+                const hasMovie = studiosLower.some(st => isMovieTagValue(st)) || isMovieTagValue(streamTagType);
                 const dedicatedThumbTitle = String(stream.thumbnailTitle || stream.thumbnail_title || '').trim().toLowerCase();
 
                 if (isStudioMode) {
-                    return studiosLower.some(st => targetNamesLower.has(st));
+                    return studiosLower.some(st => targetNamesLower.has(st))
+                        || (Boolean(dedicatedThumbTitle) && targetNamesLower.has(dedicatedThumbTitle));
                 }
 
-                if (isMovieMode) {
-                    const hasMovie = studiosLower.includes('movie') || streamTagType === 'movie';
-                    if (!hasMovie) return false;
-                    const studioNameTags = studiosLower.filter(st => st !== 'movie');
-                    const matchesStudioName = studioNameTags.some(st => targetNamesLower.has(st));
-                    const matchesThumbTitle = Boolean(dedicatedThumbTitle) && targetNamesLower.has(dedicatedThumbTitle);
-                    return matchesStudioName || matchesThumbTitle;
-                }
-
-                return false;
+                if (!hasMovie) return false;
+                const studioNameTags = studiosLower.filter(st => !isMovieTagValue(st));
+                const matchesStudioName = studioNameTags.some(st => targetNamesLower.has(st));
+                const matchesThumbTitle = Boolean(dedicatedThumbTitle) && targetNamesLower.has(dedicatedThumbTitle);
+                return matchesStudioName || matchesThumbTitle;
             };
 
             const taggedFromMediaJson = mediaJsonStreams.filter(stream => hasMovieAndThumbnailTitle(stream));
