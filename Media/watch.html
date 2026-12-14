@@ -120,6 +120,26 @@
             border-radius: 12px !important;
         }
 
+        .studio-tag-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid var(--card-border);
+            color: #fff;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .studio-tag-pill.selected {
+            background: #fff;
+            color: #000;
+            border-color: #fff;
+        }
+
         /* Mobile Responsive Adjustments */
         @media (max-width: 768px) {
             body {
@@ -185,7 +205,10 @@
                         <button onclick="openAddTitleModal()" style="background: rgba(255,255,255,0.1); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750; cursor: pointer; transition: all 0.2s ease;" title="Edit Title">+Title</button>
                         <!-- Model+ button set right adjacent to +Title -->
                         <button onclick="openModelPlusModal()" class="model-plus-btn" style="background: rgba(255,255,255,0.15); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750; cursor: pointer; transition: all 0.2s ease;">Model+</button>
+                        <!-- Tagstudio+ button right side adjacent to Model+ -->
+                        <button onclick="openTagStudioPlusModal()" class="tagstudio-plus-btn" style="background: rgba(255,255,255,0.15); border: 1px solid var(--card-border); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 750; cursor: pointer; transition: all 0.2s ease;">Tagstudio+</button>
                     </div>
+                    <div id="studioTags" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px;"></div>
                     <div id="modelTags" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px;"></div>
                 </div>
             </div>
@@ -245,6 +268,25 @@
                 </div>
             </div>
         </div>
+
+        <!-- Tagstudio+ Interactive Modal using category.json under Media folder with instant update -->
+        <div id="tagStudioPlusModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; z-index:100;">
+            <div class="control-panel" style="width: 100%; max-width: 460px; text-align: left; background: var(--card-bg); padding: 24px; border-radius: 20px; border: 1px solid var(--card-border);">
+                <h3 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 6px;">Tagstudio+ Tagging Manager</h3>
+                <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 14px;">Select studio tags from Media/category.json:</p>
+
+                <div id="modalStudioSelectedList" style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; max-height: 90px; overflow-y: auto; padding: 4px;"></div>
+
+                <input type="text" id="studioModalSearchInput" oninput="handleStudioModalSearch(this.value)" style="width: 100%; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.35); color: #fff; font-size: 0.85rem; outline: none; box-sizing: border-box; margin-bottom: 12px;" placeholder="Search studio or subhead...">
+
+                <div id="modalStudioOptionsList" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; max-height: 180px; overflow-y: auto; padding: 8px; background: rgba(0,0,0,0.35); border: 1px solid var(--card-border); border-radius: 12px;"></div>
+
+                <div style="display: flex; gap: 10px;">
+                    <button onclick="saveStudioTags()" class="btn-primary" style="flex:1; background: var(--accent-color, #4f46e5); color:#fff; padding: 10px; border-radius: 10px; border: none; cursor:pointer; font-weight:600;">Save Changes</button>
+                    <button onclick="closeTagStudioPlusModal()" class="btn-primary" style="flex:1; background:#333; color:#fff; padding: 10px; border-radius: 10px; border: none; cursor:pointer; font-weight:600;">Cancel</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script src="../config.js"></script>
@@ -259,6 +301,10 @@
         let availableModelsFromJson = [];
         let modelThumbnailsMap = {};
         let modelShapesMap = {};
+        let studioCategoryHeads = [];
+        let activeModalHeadStudio = null;
+        let editingStudiosList = [];
+        let studioModalSearchQuery = '';
 
         document.addEventListener('DOMContentLoaded', async () => {
             // Initialize storage DB (fetches videos.json directly from Media/ folder)
@@ -268,6 +314,9 @@
 
             // Load models from Model/Models.json instantly
             await loadModelsFromJsonFile();
+
+            // Load studios from Media/category.json instantly
+            await loadStudioCategoryFromJsonFile();
 
             const params = new URLSearchParams(window.location.search);
             streamIndex = parseInt(params.get('index') ?? '0', 10);
@@ -298,6 +347,7 @@
             document.title = `${currentStreamItem.title} - Video Portal`;
             document.getElementById('streamTitle').textContent = currentStreamItem.title;
 
+            renderStudioTags();
             renderModelTags();
 
             // Initialize player using player.js inside Media/ folder
@@ -325,6 +375,245 @@
                 playerContainer.innerHTML = embedHtml;
             }
         });
+
+        async function loadStudioCategoryFromJsonFile() {
+            const collectedHeads = [];
+            const seenHeadKeys = new Set();
+
+            const extractFromPayload = (rawData) => {
+                if (!rawData || !Array.isArray(rawData.studio)) return;
+                rawData.studio.forEach(entry => {
+                    if (!entry || typeof entry !== 'object') return;
+                    const headTitle = typeof entry.title === 'string' ? entry.title.trim() : '';
+                    const subheads = [];
+                    const seenSubKeys = new Set();
+
+                    if (Array.isArray(entry.subhead)) {
+                        entry.subhead.forEach(sub => {
+                            if (sub && typeof sub === 'object' && typeof sub.title === 'string') {
+                                const subTitle = sub.title.trim();
+                                if (subTitle) {
+                                    const subKey = subTitle.toLowerCase();
+                                    if (!seenSubKeys.has(subKey)) {
+                                        seenSubKeys.add(subKey);
+                                        subheads.push(subTitle);
+                                    }
+                                }
+                            }
+                        });
+                    }
+
+                    if (headTitle) {
+                        const headKey = headTitle.toLowerCase();
+                        if (!seenHeadKeys.has(headKey)) {
+                            seenHeadKeys.add(headKey);
+                            collectedHeads.push({ name: headTitle, subheads });
+                        } else {
+                            const existingHead = collectedHeads.find(h => h.name.toLowerCase() === headKey);
+                            if (existingHead) {
+                                subheads.forEach(subTitle => {
+                                    const subKey = subTitle.toLowerCase();
+                                    if (!existingHead.subheads.some(s => s.toLowerCase() === subKey)) {
+                                        existingHead.subheads.push(subTitle);
+                                    }
+                                });
+                            }
+                        }
+                    }
+                });
+            };
+
+            const candidates = [];
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const prefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                candidates.push(`${prefix}/category.json`);
+            }
+            candidates.push('/Media/category.json');
+            candidates.push('./category.json');
+
+            for (const jsonUrl of Array.from(new Set(candidates))) {
+                try {
+                    const response = await fetch(`${jsonUrl}?t=${Date.now()}`, { cache: 'no-store' });
+                    if (response && response.ok) {
+                        const parsed = await response.json();
+                        extractFromPayload(parsed);
+                        if (collectedHeads.length > 0) {
+                            break;
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            if (collectedHeads.length === 0) {
+                try {
+                    const cachedRaw = localStorage.getItem('video_portal_category_json_cache');
+                    if (cachedRaw) {
+                        extractFromPayload(JSON.parse(cachedRaw));
+                    }
+                } catch (e) {}
+            }
+
+            studioCategoryHeads = collectedHeads;
+        }
+
+        function renderStudioTags() {
+            const studioTagsContainer = document.getElementById('studioTags');
+            if (!studioTagsContainer) return;
+            studioTagsContainer.innerHTML = '';
+
+            const studios = currentStreamItem && Array.isArray(currentStreamItem.studios)
+                ? currentStreamItem.studios
+                : [];
+
+            studios.forEach(studioName => {
+                if (!studioName) return;
+                const pill = document.createElement('span');
+                pill.className = 'studio-tag-pill selected';
+                pill.textContent = studioName;
+                studioTagsContainer.appendChild(pill);
+            });
+        }
+
+        function openTagStudioPlusModal() {
+            if (!currentStreamItem) return;
+            editingStudiosList = Array.isArray(currentStreamItem.studios)
+                ? [...currentStreamItem.studios]
+                : [];
+            activeModalHeadStudio = null;
+            studioModalSearchQuery = '';
+            const searchInput = document.getElementById('studioModalSearchInput');
+            if (searchInput) searchInput.value = '';
+            renderModalStudioSelectedList();
+            renderModalStudioOptionsList();
+            document.getElementById('tagStudioPlusModal').style.display = 'flex';
+        }
+
+        function closeTagStudioPlusModal() {
+            document.getElementById('tagStudioPlusModal').style.display = 'none';
+        }
+
+        function handleStudioModalSearch(query) {
+            studioModalSearchQuery = (query || '').trim().toLowerCase();
+            renderModalStudioOptionsList();
+        }
+
+        function renderModalStudioSelectedList() {
+            const listEl = document.getElementById('modalStudioSelectedList');
+            if (!listEl) return;
+            listEl.innerHTML = '';
+
+            if (editingStudiosList.length === 0) {
+                listEl.innerHTML = '<span style="color: var(--text-muted); font-size: 0.8rem;">No studio tags selected.</span>';
+                return;
+            }
+
+            editingStudiosList.forEach((studioName, idx) => {
+                const chip = document.createElement('div');
+                chip.style.cssText = 'display: inline-flex; align-items: center; background: rgba(255,255,255,0.15); border: 1px solid var(--card-border); color: #fff; padding: 4px 10px; border-radius: 16px; font-size: 0.75rem; font-weight: 600; gap: 6px;';
+                chip.innerHTML = `<span>${studioName}</span> <span style="cursor: pointer; color: #ff4d4d; font-weight: bold;" onclick="removeEditingStudio(${idx})" title="Remove">&times;</span>`;
+                listEl.appendChild(chip);
+            });
+        }
+
+        function removeEditingStudio(index) {
+            editingStudiosList.splice(index, 1);
+            renderModalStudioSelectedList();
+            renderModalStudioOptionsList();
+        }
+
+        function renderModalStudioOptionsList() {
+            const optionsEl = document.getElementById('modalStudioOptionsList');
+            if (!optionsEl) return;
+            optionsEl.innerHTML = '';
+
+            if (!studioCategoryHeads || studioCategoryHeads.length === 0) {
+                optionsEl.innerHTML = '<span style="color: var(--text-muted); font-size: 0.8rem;">No studios found in Media/category.json.</span>';
+                return;
+            }
+
+            const activeHead = activeModalHeadStudio
+                ? studioCategoryHeads.find(h => h.name.toLowerCase() === activeModalHeadStudio.toLowerCase())
+                : null;
+
+            if (activeHead) {
+                const backBtn = document.createElement('div');
+                backBtn.className = 'studio-tag-pill';
+                backBtn.textContent = `← ${activeHead.name}`;
+                backBtn.onclick = () => {
+                    activeModalHeadStudio = null;
+                    renderModalStudioOptionsList();
+                };
+                optionsEl.appendChild(backBtn);
+            }
+
+            let items = activeHead
+                ? (activeHead.subheads || []).map(sub => ({ name: sub, isSubhead: true, hasSubheads: false }))
+                : studioCategoryHeads.map(head => ({
+                    name: head.name,
+                    isSubhead: false,
+                    hasSubheads: Array.isArray(head.subheads) && head.subheads.length > 0
+                }));
+
+            if (studioModalSearchQuery) {
+                items = items.filter(it => it.name && it.name.toLowerCase().includes(studioModalSearchQuery));
+            }
+
+            items = items.slice().sort((a, b) => a.name.localeCompare(b.name));
+
+            if (items.length === 0) {
+                optionsEl.innerHTML += '<span style="color: var(--text-muted); font-size: 0.8rem;">No matching studio tags.</span>';
+                return;
+            }
+
+            items.forEach(item => {
+                const pill = document.createElement('div');
+                pill.className = `studio-tag-pill ${editingStudiosList.includes(item.name) ? 'selected' : ''}`;
+                pill.textContent = item.name;
+                pill.onclick = () => {
+                    if (!item.isSubhead && item.hasSubheads) {
+                        if (!editingStudiosList.includes(item.name)) {
+                            editingStudiosList.push(item.name);
+                        }
+                        activeModalHeadStudio = item.name;
+                        renderModalStudioSelectedList();
+                        renderModalStudioOptionsList();
+                    } else {
+                        if (editingStudiosList.includes(item.name)) {
+                            editingStudiosList = editingStudiosList.filter(s => s !== item.name);
+                        } else {
+                            editingStudiosList.push(item.name);
+                        }
+                        renderModalStudioSelectedList();
+                        renderModalStudioOptionsList();
+                    }
+                };
+                optionsEl.appendChild(pill);
+            });
+        }
+
+        async function saveStudioTags() {
+            if (!currentStreamItem) return;
+
+            currentStreamItem.studios = [...editingStudiosList];
+            renderStudioTags();
+            closeTagStudioPlusModal();
+
+            if (allStreamsRef.length > 0) {
+                allStreamsRef[streamIndex] = currentStreamItem;
+                try {
+                    if (typeof StorageDB !== 'undefined' && typeof StorageDB.saveStreams === 'function') {
+                        await StorageDB.saveStreams(allStreamsRef);
+                    } else {
+                        localStorage.setItem('video_portal_streams_db', JSON.stringify(allStreamsRef));
+                    }
+                } catch (e) {
+                    console.error('Error saving studio tags to storage:', e);
+                }
+            }
+        }
 
         async function loadModelsFromJsonFile() {
             try {
@@ -640,7 +929,7 @@
                 deleteBtn.disabled = false;
                 deleteBtn.textContent = 'Delete';
                 console.error('GitHub Sync failed during stream deletion.');
-                alert('Stream removed locally, but GitHub sync failed! Check your browser console for details.');
+                alert('Stream removed locally, but GitHub sync failed! Please verify your token in localStorage.');
             }
         }
     </script>
