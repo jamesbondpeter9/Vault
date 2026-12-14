@@ -272,6 +272,13 @@
             border-color: #fff;
         }
 
+        .fixed-studio-tags-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
         @media (max-width: 900px) {
             .stream-layout-container {
                 grid-template-columns: 1fr;
@@ -318,6 +325,10 @@
                                     <span class="tag-section-title">Tag Studio</span>
                                     <input type="text" id="studioTagSearchInput" class="tag-model-search-input" placeholder="Search studio..." oninput="handleStudioTagSearch(this.value)">
                                 </div>
+                            </div>
+                            <div class="fixed-studio-tags-row" id="fixedStudioTagsRow">
+                                <div class="tag-pill" data-fixed-studio="Movie" onclick="toggleFixedStudioTag('Movie', this)">Movie</div>
+                                <div class="tag-pill" data-fixed-studio="Video" onclick="toggleFixedStudioTag('Video', this)">Video</div>
                             </div>
                             <div class="az-bar" id="studioAZBar"></div>
                             <div class="tags-container" id="studioTagsList">
@@ -366,6 +377,22 @@
         let selectedStudios = [];
         let studioLetterFilter = 'ALL';
         let studioSearchQuery = '';
+
+        function syncFixedStudioTagsUI() {
+            document.querySelectorAll('#fixedStudioTagsRow .tag-pill[data-fixed-studio]').forEach(el => {
+                const tagName = el.getAttribute('data-fixed-studio');
+                el.classList.toggle('selected', selectedStudios.includes(tagName));
+            });
+        }
+
+        function toggleFixedStudioTag(tagName) {
+            if (selectedStudios.includes(tagName)) {
+                selectedStudios = selectedStudios.filter(s => s !== tagName);
+            } else {
+                selectedStudios.push(tagName);
+            }
+            syncFixedStudioTagsUI();
+        }
 
         function handleStudioTagSearch(query) {
             studioSearchQuery = (query || '').trim().toLowerCase();
@@ -500,6 +527,7 @@
         }
 
         function renderStudioTags() {
+            syncFixedStudioTagsUI();
             const container = document.getElementById('studioTagsList');
             const azBar = document.getElementById('studioAZBar');
             if (!container || !azBar) return;
