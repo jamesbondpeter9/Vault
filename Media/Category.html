@@ -533,7 +533,6 @@
             if (!card || !img || !img.naturalWidth || !img.naturalHeight) return;
 
             const ratio = img.naturalWidth / img.naturalHeight;
-            const isMobileView = (typeof window.isMobileBrowser === 'function' && window.isMobileBrowser()) || window.innerWidth <= 500;
 
             if (ratio < 0.85) {
                 card.className = 'mondrian-card portrait';
@@ -543,19 +542,29 @@
                 card.className = 'mondrian-card square';
             }
 
-            if (isMobileView) {
-                const cardWidth = card.clientWidth || card.getBoundingClientRect().width || window.innerWidth;
-                if (cardWidth > 0) {
-                    const baseHeight = cardWidth / ratio;
-                    const halfHeight = Math.max(48, Math.round(baseHeight * 0.5));
-                    card.style.setProperty('aspect-ratio', 'auto', 'important');
-                    card.style.setProperty('height', `${halfHeight}px`, 'important');
-                }
-            } else {
-                card.style.removeProperty('aspect-ratio');
-                card.style.removeProperty('height');
+            const cardWidth = card.clientWidth || card.getBoundingClientRect().width || window.innerWidth;
+            if (cardWidth > 0) {
+                const naturalProportionHeight = cardWidth / ratio;
+                const halfHeight = Math.max(48, Math.round(naturalProportionHeight * 0.5));
+                card.style.setProperty('aspect-ratio', 'auto', 'important');
+                card.style.setProperty('height', `${halfHeight}px`, 'important');
             }
         }
+
+        function runAutomatedThumbnailHeightSync() {
+            document.querySelectorAll('#streamsGrid .mondrian-card').forEach((card) => {
+                const img = card.querySelector('.lazy-thumb');
+                if (img && img.complete && img.naturalWidth && img.naturalHeight) {
+                    autoAdjustCardForLogo(card, img);
+                }
+            });
+        }
+
+        const categoryCardResizeObserver = typeof ResizeObserver === 'function'
+            ? new ResizeObserver(() => {
+                runAutomatedThumbnailHeightSync();
+            })
+            : null;
 
         document.addEventListener('DOMContentLoaded', async () => {
             if (typeof StorageDB !== 'undefined' && typeof StorageDB.initDB === 'function') {
@@ -584,20 +593,18 @@
             renderPortalStreams();
         });
 
-        window.addEventListener('resize', () => {
-            document.querySelectorAll('#streamsGrid .mondrian-card').forEach((card) => {
-                const img = card.querySelector('.lazy-thumb');
-                if (img && img.complete && img.naturalWidth && img.naturalHeight) {
-                    autoAdjustCardForLogo(card, img);
-                }
-            });
-        }, { passive: true });
+        window.addEventListener('resize', runAutomatedThumbnailHeightSync, { passive: true });
+        window.addEventListener('orientationchange', runAutomatedThumbnailHeightSync, { passive: true });
 
         function renderPortalStreams() {
             let allStreams = getCategoryItems();
 
             const grid = document.getElementById('streamsGrid');
             const paginationBar = document.getElementById('paginationBar');
+
+            if (categoryCardResizeObserver) {
+                categoryCardResizeObserver.disconnect();
+            }
             
             if (!Array.isArray(allStreams) || allStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No thumbnails found. Click "+" to add a thumbnail URL!</div>`;
@@ -645,6 +652,10 @@
             
                 grid.appendChild(card);
 
+                if (categoryCardResizeObserver) {
+                    categoryCardResizeObserver.observe(card);
+                }
+
                 if (stream.thumbnail) {
                     const img = card.querySelector('.lazy-thumb');
                     if (img) {
@@ -660,6 +671,8 @@
                     }
                 }
             });
+
+            runAutomatedThumbnailHeightSync();
 
             paginationBar.innerHTML = '';
             if (totalPages > 1) {
