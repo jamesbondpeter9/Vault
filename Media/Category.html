@@ -529,6 +529,34 @@
             closeSearchModal();
         }
 
+        function autoAdjustCardForLogo(card, img) {
+            if (!card || !img || !img.naturalWidth || !img.naturalHeight) return;
+
+            const ratio = img.naturalWidth / img.naturalHeight;
+            const isMobileView = (typeof window.isMobileBrowser === 'function' && window.isMobileBrowser()) || window.innerWidth <= 500;
+
+            if (ratio < 0.85) {
+                card.className = 'mondrian-card portrait';
+            } else if (ratio > 1.25) {
+                card.className = 'mondrian-card landscape';
+            } else {
+                card.className = 'mondrian-card square';
+            }
+
+            if (isMobileView) {
+                const cardWidth = card.clientWidth || card.getBoundingClientRect().width || window.innerWidth;
+                if (cardWidth > 0) {
+                    const baseHeight = cardWidth / ratio;
+                    const halfHeight = Math.max(48, Math.round(baseHeight * 0.5));
+                    card.style.setProperty('aspect-ratio', 'auto', 'important');
+                    card.style.setProperty('height', `${halfHeight}px`, 'important');
+                }
+            } else {
+                card.style.removeProperty('aspect-ratio');
+                card.style.removeProperty('height');
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
             if (typeof StorageDB !== 'undefined' && typeof StorageDB.initDB === 'function') {
                 await StorageDB.initDB();
@@ -555,6 +583,15 @@
 
             renderPortalStreams();
         });
+
+        window.addEventListener('resize', () => {
+            document.querySelectorAll('#streamsGrid .mondrian-card').forEach((card) => {
+                const img = card.querySelector('.lazy-thumb');
+                if (img && img.complete && img.naturalWidth && img.naturalHeight) {
+                    autoAdjustCardForLogo(card, img);
+                }
+            });
+        }, { passive: true });
 
         function renderPortalStreams() {
             let allStreams = getCategoryItems();
@@ -612,16 +649,7 @@
                     const img = card.querySelector('.lazy-thumb');
                     if (img) {
                         const updateRatio = () => {
-                            if (img.naturalWidth && img.naturalHeight) {
-                                const ratio = img.naturalWidth / img.naturalHeight;
-                                if (ratio < 0.85) {
-                                    card.className = 'mondrian-card portrait';
-                                } else if (ratio > 1.25) {
-                                    card.className = 'mondrian-card landscape';
-                                } else {
-                                    card.className = 'mondrian-card square';
-                                }
-                            }
+                            autoAdjustCardForLogo(card, img);
                         };
                         
                         if (img.complete) {
