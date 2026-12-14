@@ -729,11 +729,45 @@
             }
         }
 
-        function navigateToCategoryPath(targetPath) {
-            const encodedTitleSegments = targetPath.map(seg => encodeURIComponent(String(seg))).join('/');
+        function hasSubheadDataInMediaCategoryJson(thumbSegment, stream) {
+            const currentJson = loadCachedCategoryJson();
+            const candidates = [
+                thumbSegment,
+                stream && stream.title ? String(stream.title) : '',
+                stream && stream.id ? String(stream.id) : '',
+                stream && stream.createdAt ? String(stream.createdAt) : '',
+                stream && stream.thumbnail ? String(stream.thumbnail) : ''
+            ].filter(Boolean);
+
+            const parentEntry = currentJson.studio.find((entry, idx) =>
+                candidates.includes(String(entry.title)) ||
+                candidates.includes(String(entry.id)) ||
+                candidates.includes(String(entry.createdAt)) ||
+                candidates.includes(String(entry.thumbnail)) ||
+                candidates.includes(String(idx))
+            );
+
+            return Boolean(parentEntry && Array.isArray(parentEntry.subhead) && parentEntry.subhead.length > 0);
+        }
+
+        function navigateToCategoryPath(targetPath, useVaultPage = false) {
             const pathname = window.location.pathname || '';
             const lowerPath = pathname.toLowerCase();
             const mediaIdx = lowerPath.indexOf('/media/');
+            if (useVaultPage) {
+                const thumbName = targetPath[targetPath.length - 1] || '';
+                const vaultQuery = thumbName ? `?name=${encodeURIComponent(thumbName)}` : '';
+                if (mediaIdx !== -1) {
+                    const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
+                    const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                    window.location.href = `${origin}${baseMediaPrefix}/Category/vault.html${vaultQuery}`;
+                    return;
+                }
+                window.location.href = `./vault.html${vaultQuery}`;
+                return;
+            }
+
+            const encodedTitleSegments = targetPath.map(seg => encodeURIComponent(String(seg))).join('/');
             if (mediaIdx !== -1) {
                 const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
                 const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
@@ -748,11 +782,14 @@
             const currentPath = getCurrentPathSegments();
             const thumbTitleSegment = String(stream.title || stream.id || stream.createdAt || stream.thumbnail || index);
             const subheadPath = [...currentPath, thumbTitleSegment];
-            const subheadOfSubheadPath = [...subheadPath, 'subhead'];
+            const hasSubheadInJson = hasSubheadDataInMediaCategoryJson(thumbTitleSegment, stream);
 
-            // If clicking a thumbnail opens a page that already has thumbnails, open after clicking subhead thumbnail
-            const targetPath = hasExistingThumbnailsAtPath(subheadPath) ? subheadOfSubheadPath : subheadPath;
-            navigateToCategoryPath(targetPath);
+            if (!hasSubheadInJson) {
+                navigateToCategoryPath(subheadPath, true);
+                return;
+            }
+
+            navigateToCategoryPath(subheadPath, false);
         }
 
         function renderVaultSubheadFeatures() {
@@ -768,18 +805,10 @@
             const subheadItems = getCategoryItems();
             const hasStoredThumbnails = Array.isArray(subheadItems) && subheadItems.length > 0;
 
-            // Show category vault feature cards when opening a clicked thumbnail;
-            // if the clicked thumbnail already has thumbnails, skip straight to subhead thumbnail view
+            // Show category vault feature cards when opening a clicked thumbnail with no subhead items in Media/category.json;
+            // if Media/category.json has subhead items, show the subhead page thumbnails instead
             if (hasStoredThumbnails) {
                 featuredSquares.style.display = 'none';
-                const lastSegment = pathSegments[pathSegments.length - 1];
-                if (lastSegment !== 'subhead') {
-                    const subheadTargetPath = [...pathSegments, 'subhead'];
-                    if (hasExistingThumbnailsAtPath(subheadTargetPath)) {
-                        navigateToCategoryPath(subheadTargetPath);
-                        return;
-                    }
-                }
                 return;
             }
 
