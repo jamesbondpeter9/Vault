@@ -669,24 +669,6 @@
             }));
         }
 
-        function openDedicatedThumbnailPage(stream, index) {
-            const activeSubhead = getSelectedSubheadName();
-            const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
-            const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
-
-            const pathname = window.location.pathname || '';
-            const lowerPath = pathname.toLowerCase();
-            const mediaIdx = lowerPath.indexOf('/media/');
-            if (mediaIdx !== -1) {
-                const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
-                const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
-                window.location.href = `${origin}${baseMediaPrefix}/Category.html?subhead=${encodeURIComponent(targetSubhead)}`;
-                return;
-            }
-            const baseUrl = window.location.href.split('#')[0].split('?')[0];
-            window.location.href = `${baseUrl}?subhead=${encodeURIComponent(targetSubhead)}`;
-        }
-
         function getMovieTagUrlFromActiveSubhead(activeSubhead) {
             const segments = String(activeSubhead || '').split('/').map(s => s.trim()).filter(Boolean);
             const thumbName = segments.length > 0 ? segments[segments.length - 1] : String(activeSubhead || '').trim();
@@ -721,6 +703,24 @@
             return `movietag.html?name=${encodeURIComponent(movieTagValue)}&movie=${encodeURIComponent(movieTagValue)}`;
         }
 
+        function openDedicatedThumbnailPage(stream, index) {
+            const activeSubhead = getSelectedSubheadName();
+            const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
+            const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
+
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
+                const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                window.location.href = `${origin}${baseMediaPrefix}/Category.html?subhead=${encodeURIComponent(targetSubhead)}`;
+                return;
+            }
+            const baseUrl = window.location.href.split('#')[0].split('?')[0];
+            window.location.href = `${baseUrl}?subhead=${encodeURIComponent(targetSubhead)}`;
+        }
+
         function renderSubheadVaultFeatures() {
             const featuredSquares = document.getElementById('featuredSquares');
             if (!featuredSquares) return;
@@ -751,6 +751,47 @@
                     window.location.href = getMovieTagUrlFromActiveSubhead(activeSubhead);
                 };
             }
+        }
+
+        function openAddThumbModal() {
+            const modal = document.getElementById('addThumbModal');
+            if (modal) {
+                modal.style.display = 'flex';
+            }
+            const titleInput = document.getElementById('thumbTitleInput');
+            if (titleInput) {
+                titleInput.focus();
+            }
+        }
+
+        function closeAddThumbModal() {
+            const modal = document.getElementById('addThumbModal');
+            if (modal) {
+                modal.style.display = 'none';
+            }
+        }
+
+        function saveCategoryThumbnail() {
+            const titleEl = document.getElementById('thumbTitleInput');
+            const urlEl = document.getElementById('thumbUrlInput');
+            const title = titleEl ? titleEl.value.trim() : '';
+            const thumbnail = urlEl ? urlEl.value.trim() : '';
+
+            if (!title && !thumbnail) return;
+
+            const activeSubhead = getSelectedSubheadName();
+            const newItem = {
+                id: `item_${Date.now()}`,
+                title: title || thumbnail,
+                thumbnail: thumbnail,
+                createdAt: Date.now()
+            };
+
+            appendItemToCategoryJson(newItem, activeSubhead);
+
+            if (titleEl) titleEl.value = '';
+            if (urlEl) urlEl.value = '';
+            closeAddThumbModal();
         }
     </script>
 </body>
