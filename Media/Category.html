@@ -433,11 +433,11 @@
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1rem; font-weight: 800;" title="Search">🔍</div></a>
         </div>
 
-        <!-- 2 Card Feature (Albums & Videos) -->
+        <!-- 2 Card Feature (Movies & Videos) -->
         <div class="featured-squares-grid" id="featuredSquares" style="display:none;">
             <div class="featured-square-card">
                 <div id="featThumb1" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
-                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Albums</a>
+                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Movies</a>
                 </div>
             </div>
             <div class="featured-square-card">
@@ -736,6 +736,13 @@
             return [];
         }
 
+        function getTagForMovieTagLink(tagValue) {
+            const cleanTag = String(tagValue || '').trim();
+            if (!cleanTag) return 'movietag.html';
+            const encodedTag = encodeURIComponent(cleanTag);
+            return `movietag.html?tag=${encodedTag}`;
+        }
+
         function getTagForVideoTagLink(tagValue) {
             const cleanTag = String(tagValue || '').trim();
             if (!cleanTag) return 'videotag.html';
@@ -748,11 +755,11 @@
             const videoTagLink = document.getElementById('videoTagLink');
             const albumsTagLink = document.getElementById('albumsTagLink');
 
+            if (albumsTagLink) {
+                albumsTagLink.href = getTagForMovieTagLink(tagName);
+            }
             if (videoTagLink) {
                 videoTagLink.href = getTagForVideoTagLink(tagName);
-            }
-            if (albumsTagLink && tagName) {
-                albumsTagLink.href = `../Image/albums.html?tag=${encodeURIComponent(String(tagName).trim())}`;
             }
 
             if (featuredSquares) {
@@ -766,22 +773,26 @@
             const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
 
             if (!activeSubhead) {
-                // Clicking a top-level thumbnail opens subhead thumbnail webpage without showing 2-card feature
-                const thumbId = encodeURIComponent(targetSubhead);
-                const baseUrl = window.location.href.split('#')[0].split('?')[0];
-                window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
+                const nestedSubheads = getSubheadThumbnailsForTarget(targetSubhead);
+                if (Array.isArray(nestedSubheads) && nestedSubheads.length > 0) {
+                    const thumbId = encodeURIComponent(targetSubhead);
+                    const baseUrl = window.location.href.split('#')[0].split('?')[0];
+                    window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
+                } else {
+                    // Clicking a thumbnail that does not have subhead thumbnails simply shows 2-card feature
+                    showTwoCardFeature = true;
+                    updateTwoCardFeatureLinks(thumbIdentifier);
+                }
                 return;
             }
 
-            // Clicking a subhead thumbnail: check if it has its own subhead thumbnails
+            // Clicking a subhead thumbnail: if it has subhead thumbnails, open it with 2-card feature; otherwise simply show 2-card feature
             const nestedSubheads = getSubheadThumbnailsForTarget(targetSubhead);
             if (Array.isArray(nestedSubheads) && nestedSubheads.length > 0) {
-                // Has subhead thumbnails -> open subhead thumbnail view and show 2-card feature
                 const thumbId = encodeURIComponent(targetSubhead);
                 const baseUrl = window.location.href.split('#')[0].split('?')[0];
                 window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=1`;
             } else {
-                // Does NOT have subhead thumbnails -> simply show 2-card feature connected to videotag.html
                 showTwoCardFeature = true;
                 updateTwoCardFeatureLinks(thumbIdentifier);
             }
@@ -970,7 +981,8 @@
             if (activeThumbId) {
                 const decodedId = decodeURIComponent(activeThumbId);
                 document.title = `Video Portal - ${decodedId}`;
-                showTwoCardFeature = featureParam === '1';
+                const nestedSubheads = getSubheadThumbnailsForTarget(decodedId);
+                showTwoCardFeature = featureParam === '1' || (Array.isArray(nestedSubheads) && nestedSubheads.length === 0);
                 updateTwoCardFeatureLinks(decodedId);
             } else {
                 showTwoCardFeature = false;
