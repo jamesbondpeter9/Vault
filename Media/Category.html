@@ -72,7 +72,7 @@
             padding-right: 2px;
             box-sizing: border-box;
         }
-        @media(max-width: 500px) { 
+        @media(max-width: 500px) {
             /* One thumbnail per horizontal row on mobile with 0.5px left/right display edge gap */
             html, body {
                 overflow-x: hidden !important;
@@ -87,7 +87,7 @@
                 margin-right: 0 !important;
                 overflow-x: hidden !important;
             }
-            .home-grid { 
+            .home-grid {
                 display: grid !important;
                 grid-template-columns: minmax(0, 1fr) !important;
                 grid-auto-rows: auto !important;
@@ -100,7 +100,7 @@
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
-            } 
+            }
         }
 
         .mondrian-card {
@@ -264,32 +264,6 @@
             font-weight: 700;
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
-
-        /* Vault subhead featured squares (scoped cleanly to subhead view) */
-        .featured-squares-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 2px;
-            margin-bottom: 24px;
-            max-width: 1700px;
-            margin-left: auto;
-            margin-right: auto;
-        }
-        @media(max-width: 900px) { .featured-squares-grid { grid-template-columns: 1fr; } }
-
-        .featured-square-card {
-            background: var(--card-bg, #111);
-            border: 1px solid var(--card-border, #333);
-            border-radius: 20px;
-            overflow: hidden;
-            position: relative;
-            aspect-ratio: auto !important;
-            height: calc(180px * 3.3 + 4px);
-            box-shadow: 0 15px 30px rgba(0,0,0,0.6), var(--neon-glow);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
     </style>
 
     <!-- Smooth Mobile Browser Detection & Thumbnail Brightness Guard -->
@@ -309,7 +283,6 @@
                     ? window.matchMedia(MOBILE_MQ).matches
                     : (window.innerWidth <= 500);
 
-                // Mobile browser if explicitly mobile UA/ClientHints, or coarse-pointer touch device on mobile viewport
                 return uaDataMobile || uaMobile || (isSmallViewport && (hasCoarsePointer || hasTouch));
             }
 
@@ -335,7 +308,6 @@
                 rafId = (window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); })(applyMobileBrowserState);
             }
 
-            // Immediate pre-paint evaluation
             applyMobileBrowserState();
 
             if (typeof window.matchMedia === 'function') {
@@ -359,27 +331,13 @@
 </head>
 <body>
     <div class="site-container">
-        <!-- Compact Top Nav Bar (Photostream removed) -->
+        <!-- Compact Top Nav Bar -->
         <div class="nav-bar-compact">
             <a href="../index.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Home</div></a>
             <a href="javascript:void(0)" onclick="openAddThumbModal()" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.2rem; font-weight: 900;" title="Add Thumbnail URL">+</div></a>
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1rem; font-weight: 800;" title="Search">🔍</div></a>
         </div>
 
-        <!-- Vault Subhead Featured Squares (shown when opening a subhead page with vault features) -->
-        <div class="featured-squares-grid" id="featuredSquares" style="display:none;">
-            <div class="featured-square-card">
-                <div id="featThumb1" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
-                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Albums</a>
-                </div>
-            </div>
-            <div class="featured-square-card">
-                <div id="featThumb2" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
-                    <a id="videoTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Videos</a>
-                </div>
-            </div>
-        </div>
-        
         <div class="home-grid" id="streamsGrid"></div>
         <div class="pagination-bar" id="paginationBar"></div>
 
@@ -414,7 +372,7 @@
             </div>
         </div>
     </div>
-    
+
     <script src="../config.js"></script>
     <script src="storage.js"></script>
     <script src="../github-sync.js"></script>
@@ -423,48 +381,10 @@
         const pageSize = 20;
         let currentSearchQuery = '';
         const CATEGORY_STORAGE_KEY = 'video_portal_category_items';
-        const DEDICATED_THUMB_STORAGE_PREFIX = 'video_portal_dedicated_thumb_';
         const CATEGORY_JSON_PATH = './category.json';
         const MEDIA_CATEGORY_JSON_PATH = '/Media/category.json';
         const CATEGORY_JSON_CACHE_KEY = 'video_portal_category_json_cache';
         let categoryJsonData = { studio: [] };
-
-        function getActiveDedicatedThumbnailId() {
-            const params = new URLSearchParams(window.location.search);
-            const paramId = params.get('thumbId') || params.get('thumb') || '';
-            if (paramId) return paramId;
-            if (window.location.hash && window.location.hash.startsWith('#thumb=')) {
-                return decodeURIComponent(window.location.hash.slice(7));
-            }
-            const pathname = window.location.pathname || '';
-            const lowerPath = pathname.toLowerCase();
-            const marker = '/media/category/';
-            const markerIdx = lowerPath.indexOf(marker);
-            if (markerIdx !== -1) {
-                const rawSegment = pathname.slice(markerIdx + marker.length).replace(/^\/+|\/+$/g, '');
-                if (rawSegment && rawSegment.toLowerCase() !== 'category.html') {
-                    return decodeURIComponent(rawSegment).replace(/\//g, '__');
-                }
-            }
-            return '';
-        }
-
-        function getStorageKeyForPath(pathSegments) {
-            if (!Array.isArray(pathSegments) || pathSegments.length === 0) {
-                return CATEGORY_STORAGE_KEY;
-            }
-            return `${DEDICATED_THUMB_STORAGE_PREFIX}${pathSegments.join('__')}`;
-        }
-
-        function getCurrentPathSegments() {
-            const activeThumbId = getActiveDedicatedThumbnailId();
-            if (!activeThumbId) return [];
-            return decodeURIComponent(activeThumbId).split('__').filter(Boolean);
-        }
-
-        function getCurrentStorageKey() {
-            return getStorageKeyForPath(getCurrentPathSegments());
-        }
 
         function normalizeCategoryJsonPayload(rawData) {
             if (rawData && Array.isArray(rawData.studio)) {
@@ -568,84 +488,26 @@
             return normalized;
         }
 
-        function appendItemToCategoryJson(newItem, pathSegments) {
+        function appendItemToCategoryJson(newItem) {
             const currentJson = loadCachedCategoryJson();
-            const safePath = Array.isArray(pathSegments) ? pathSegments : [];
-
-            if (safePath.length === 0) {
-                currentJson.studio.push({
-                    id: newItem.id,
-                    title: newItem.title || '',
-                    thumbnail: newItem.thumbnail || '',
-                    createdAt: newItem.createdAt,
-                    subhead: []
-                });
-            } else {
-                const parentSegment = safePath[0];
-                const parentIndex = currentJson.studio.findIndex((entry, idx) =>
-                    String(entry.id) === parentSegment ||
-                    String(entry.title) === parentSegment ||
-                    String(entry.createdAt) === parentSegment ||
-                    String(entry.thumbnail) === parentSegment ||
-                    String(idx) === parentSegment
-                );
-
-                if (parentIndex !== -1) {
-                    if (!Array.isArray(currentJson.studio[parentIndex].subhead)) {
-                        currentJson.studio[parentIndex].subhead = [];
-                    }
-                    currentJson.studio[parentIndex].subhead.push({
-                        id: newItem.id,
-                        title: newItem.title || '',
-                        thumbnail: newItem.thumbnail || '',
-                        createdAt: newItem.createdAt
-                    });
-                } else {
-                    currentJson.studio.push({
-                        id: newItem.id,
-                        title: newItem.title || '',
-                        thumbnail: newItem.thumbnail || '',
-                        createdAt: newItem.createdAt,
-                        subhead: []
-                    });
-                }
-            }
-
+            currentJson.studio.push({
+                id: newItem.id,
+                title: newItem.title || '',
+                thumbnail: newItem.thumbnail || '',
+                createdAt: newItem.createdAt,
+                subhead: []
+            });
             return persistCategoryJsonToFile(currentJson);
         }
 
-        function getJsonItemsForPath(pathSegments) {
+        function getJsonFrontPageItems() {
             const currentJson = loadCachedCategoryJson();
-            const safePath = Array.isArray(pathSegments) ? pathSegments : [];
-
-            if (safePath.length === 0) {
-                return currentJson.studio.map((entry, idx) => ({
-                    id: entry.id || `studio_${idx}`,
-                    title: entry.title || '',
-                    thumbnail: entry.thumbnail || '',
-                    createdAt: entry.createdAt || idx + 1
-                }));
-            }
-
-            const parentSegment = safePath[0];
-            const parentEntry = currentJson.studio.find((entry, idx) =>
-                String(entry.id) === parentSegment ||
-                String(entry.title) === parentSegment ||
-                String(entry.createdAt) === parentSegment ||
-                String(entry.thumbnail) === parentSegment ||
-                String(idx) === parentSegment
-            );
-
-            if (parentEntry && Array.isArray(parentEntry.subhead)) {
-                return parentEntry.subhead.map((sub, subIdx) => ({
-                    id: sub.id || `subhead_${subIdx}`,
-                    title: sub.title || '',
-                    thumbnail: sub.thumbnail || '',
-                    createdAt: sub.createdAt || subIdx + 1
-                }));
-            }
-
-            return [];
+            return currentJson.studio.map((entry, idx) => ({
+                id: entry.id || `studio_${idx}`,
+                title: entry.title || '',
+                thumbnail: entry.thumbnail || '',
+                createdAt: entry.createdAt || idx + 1
+            }));
         }
 
         function hasSubheadDataInMediaCategoryJson(thumbSegment, stream) {
@@ -669,13 +531,15 @@
             return Boolean(parentEntry && Array.isArray(parentEntry.subhead) && parentEntry.subhead.length > 0);
         }
 
-        function navigateToCategoryPath(targetPath, useVaultPage = false) {
+        function openDedicatedThumbnailPage(stream, index) {
+            const thumbSegment = String(stream.title || stream.id || stream.createdAt || stream.thumbnail || index);
+            const hasSubheadInJson = hasSubheadDataInMediaCategoryJson(thumbSegment, stream);
             const pathname = window.location.pathname || '';
             const lowerPath = pathname.toLowerCase();
             const mediaIdx = lowerPath.indexOf('/media/');
-            if (useVaultPage) {
-                const thumbName = targetPath[targetPath.length - 1] || '';
-                const vaultQuery = thumbName ? `?name=${encodeURIComponent(thumbName)}` : '';
+
+            if (!hasSubheadInJson) {
+                const vaultQuery = thumbSegment ? `?name=${encodeURIComponent(thumbSegment)}` : '';
                 if (mediaIdx !== -1) {
                     const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
                     const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
@@ -686,73 +550,14 @@
                 return;
             }
 
-            const encodedTitleSegments = targetPath.map(seg => encodeURIComponent(String(seg))).join('/');
             if (mediaIdx !== -1) {
                 const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
                 const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
-                window.location.href = `${origin}${baseMediaPrefix}/Category/${encodedTitleSegments}`;
+                window.location.href = `${origin}${baseMediaPrefix}/Category/${encodeURIComponent(thumbSegment)}`;
                 return;
             }
             const baseUrl = window.location.href.split('#')[0].split('?')[0];
-            window.location.href = `${baseUrl}?thumbId=${encodeURIComponent(targetPath.join('__'))}`;
-        }
-
-        function openDedicatedThumbnailPage(stream, index) {
-            const currentPath = getCurrentPathSegments();
-            const thumbTitleSegment = String(stream.title || stream.id || stream.createdAt || stream.thumbnail || index);
-            const subheadPath = [...currentPath, thumbTitleSegment];
-            const hasSubheadInJson = hasSubheadDataInMediaCategoryJson(thumbTitleSegment, stream);
-
-            if (!hasSubheadInJson) {
-                navigateToCategoryPath(subheadPath, true);
-                return;
-            }
-
-            navigateToCategoryPath(subheadPath, false);
-        }
-
-        function renderVaultSubheadFeatures() {
-            const featuredSquares = document.getElementById('featuredSquares');
-            if (!featuredSquares) return;
-
-            const pathSegments = getCurrentPathSegments();
-            if (pathSegments.length === 0) {
-                featuredSquares.style.display = 'none';
-                return;
-            }
-
-            const subheadItems = getCategoryItems();
-            const hasStoredThumbnails = Array.isArray(subheadItems) && subheadItems.length > 0;
-
-            if (hasStoredThumbnails) {
-                featuredSquares.style.display = 'none';
-                return;
-            }
-
-            featuredSquares.style.display = 'grid';
-
-            const subheadName = decodeURIComponent(pathSegments[pathSegments.length - 1]);
-            document.title = `${subheadName} - Vault`;
-
-            const albumsLink = document.getElementById('albumsTagLink');
-            const videoLink = document.getElementById('videoTagLink');
-            if (albumsLink) {
-                albumsLink.href = `../Image/albums.html?name=${encodeURIComponent(subheadName)}`;
-            }
-            if (videoLink) {
-                videoLink.href = `../Media/videotag.html?name=${encodeURIComponent(subheadName)}`;
-            }
-
-            if (videoLink && subheadItems.length > 0) {
-                const targetItem = subheadItems.length > 1 ? subheadItems[1] : subheadItems[0];
-                if (targetItem && targetItem.thumbnail && !videoLink.querySelector('img')) {
-                    const bgImg2 = document.createElement('img');
-                    bgImg2.src = targetItem.thumbnail;
-                    bgImg2.alt = targetItem.title || subheadName;
-                    bgImg2.style.cssText = "object-fit: cover; width: 100%; height: 100%; position: absolute; inset: 0; z-index: 1; border-radius: 20px;";
-                    videoLink.prepend(bgImg2);
-                }
-            }
+            window.location.href = `${baseUrl}?thumbId=${encodeURIComponent(thumbSegment)}`;
         }
 
         function openAddThumbModal() {
@@ -773,16 +578,14 @@
         }
 
         function getCategoryItems() {
-            const pathSegments = getCurrentPathSegments();
-            const jsonItems = getJsonItemsForPath(pathSegments);
+            const jsonItems = getJsonFrontPageItems();
             if (jsonItems.length > 0) {
                 return jsonItems;
             }
 
-            const storageKey = getCurrentStorageKey();
             let localCategoryItems = [];
             try {
-                const rawCat = localStorage.getItem(storageKey);
+                const rawCat = localStorage.getItem(CATEGORY_STORAGE_KEY);
                 if (rawCat) {
                     const parsed = JSON.parse(rawCat);
                     if (Array.isArray(parsed)) localCategoryItems = parsed;
@@ -802,11 +605,9 @@
                 return;
             }
 
-            const pathSegments = getCurrentPathSegments();
-            const storageKey = getCurrentStorageKey();
             let existing = [];
             try {
-                const rawCat = localStorage.getItem(storageKey);
+                const rawCat = localStorage.getItem(CATEGORY_STORAGE_KEY);
                 if (rawCat) {
                     const parsed = JSON.parse(rawCat);
                     if (Array.isArray(parsed)) existing = parsed;
@@ -823,14 +624,13 @@
             existing.push(newItem);
 
             try {
-                localStorage.setItem(storageKey, JSON.stringify(existing));
+                localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(existing));
             } catch (e) {}
 
-            appendItemToCategoryJson(newItem, pathSegments);
+            appendItemToCategoryJson(newItem);
 
             currentPage = 1;
             closeAddThumbModal();
-            renderVaultSubheadFeatures();
             renderPortalStreams();
         }
 
@@ -912,7 +712,6 @@
             }
 
             await loadCategoryJsonFromFile();
-            renderVaultSubheadFeatures();
 
             const searchInput = document.getElementById('searchInput');
             if (searchInput) {
@@ -957,7 +756,7 @@
             if (categoryCardResizeObserver) {
                 categoryCardResizeObserver.disconnect();
             }
-            
+
             if (!Array.isArray(allStreams) || allStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No thumbnails found. Click "+" to add a thumbnail URL!</div>`;
                 paginationBar.innerHTML = '';
@@ -988,7 +787,7 @@
             const paginatedItems = filteredStreams.slice(startIndex, endIndex);
 
             grid.innerHTML = '';
-            
+
             paginatedItems.forEach((stream, idx) => {
                 const card = document.createElement('div');
                 card.className = `mondrian-card portrait`;
@@ -998,7 +797,7 @@
                     <div class="mondrian-thumb">
                         ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title || ''}" class="lazy-thumb" srcset="" sizes="100vw">` : '<div style="color:#888;font-size:0.80rem;">No Thumbnail</div>'}
                     </div>`;
-            
+
                 grid.appendChild(card);
 
                 if (categoryCardResizeObserver) {
@@ -1011,7 +810,7 @@
                         const updateRatio = () => {
                             autoAdjustCardForLogo(card, img);
                         };
-                        
+
                         if (img.complete) {
                             updateRatio();
                         } else {
