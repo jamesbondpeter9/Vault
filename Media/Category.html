@@ -331,6 +331,32 @@
             font-weight: 700;
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
+
+        /* Vault subhead featured squares (scoped cleanly to subhead view) */
+        .featured-squares-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 2px;
+            margin-bottom: 24px;
+            max-width: 1700px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        @media(max-width: 900px) { .featured-squares-grid { grid-template-columns: 1fr; } }
+
+        .featured-square-card {
+            background: var(--card-bg, #111);
+            border: 1px solid var(--card-border, #333);
+            border-radius: 20px;
+            overflow: hidden;
+            position: relative;
+            aspect-ratio: auto !important;
+            height: calc(180px * 3.3 + 4px);
+            box-shadow: 0 15px 30px rgba(0,0,0,0.6), var(--neon-glow);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
     </style>
 
     <!-- Smooth Mobile Browser Detection & Thumbnail Brightness Guard -->
@@ -406,6 +432,20 @@
             <a href="javascript:void(0)" onclick="openAddThumbModal()" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.2rem; font-weight: 900;" title="Add Thumbnail URL">+</div></a>
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1rem; font-weight: 800;" title="Search">🔍</div></a>
         </div>
+
+        <!-- Vault Subhead Featured Squares (shown when opening a subhead page with vault features) -->
+        <div class="featured-squares-grid" id="featuredSquares" style="display:none;">
+            <div class="featured-square-card">
+                <div id="featThumb1" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
+                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Albums</a>
+                </div>
+            </div>
+            <div class="featured-square-card">
+                <div id="featThumb2" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
+                    <a id="videoTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Videos</a>
+                </div>
+            </div>
+        </div>
         
         <div class="home-grid" id="streamsGrid"></div>
         <div class="pagination-bar" id="paginationBar"></div>
@@ -462,15 +502,82 @@
             return '';
         }
 
-        function getCurrentStorageKey() {
+        function getStorageKeyForPath(pathSegments) {
+            if (!Array.isArray(pathSegments) || pathSegments.length === 0) {
+                return CATEGORY_STORAGE_KEY;
+            }
+            return `${DEDICATED_THUMB_STORAGE_PREFIX}${pathSegments.join('__')}`;
+        }
+
+        function getCurrentPathSegments() {
             const activeThumbId = getActiveDedicatedThumbnailId();
-            return activeThumbId ? `${DEDICATED_THUMB_STORAGE_PREFIX}${activeThumbId}` : CATEGORY_STORAGE_KEY;
+            if (!activeThumbId) return [];
+            return decodeURIComponent(activeThumbId).split('__').filter(Boolean);
+        }
+
+        function getCurrentStorageKey() {
+            return getStorageKeyForPath(getCurrentPathSegments());
+        }
+
+        function hasExistingThumbnailsAtPath(pathSegments) {
+            try {
+                const raw = localStorage.getItem(getStorageKeyForPath(pathSegments));
+                if (!raw) return false;
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) && parsed.length > 0;
+            } catch (e) {
+                return false;
+            }
         }
 
         function openDedicatedThumbnailPage(stream, index) {
-            const thumbId = encodeURIComponent(String(stream.id || stream.createdAt || stream.thumbnail || index));
+            const currentPath = getCurrentPathSegments();
+            const thumbKey = String(stream.id || stream.createdAt || stream.thumbnail || index);
+            const subheadPath = [...currentPath, thumbKey];
+            const subheadOfSubheadPath = [...subheadPath, 'subhead'];
+
+            // If clicking a thumbnail opens a page that already has thumbnails, open after clicking subhead-of-subhead thumbnail
+            const targetPath = hasExistingThumbnailsAtPath(subheadPath) ? subheadOfSubheadPath : subheadPath;
+            const encodedPath = encodeURIComponent(targetPath.join('__'));
             const baseUrl = window.location.href.split('#')[0].split('?')[0];
-            window.location.href = `${baseUrl}?thumbId=${thumbId}`;
+            window.location.href = `${baseUrl}?thumbId=${encodedPath}`;
+        }
+
+        function renderVaultSubheadFeatures() {
+            const featuredSquares = document.getElementById('featuredSquares');
+            if (!featuredSquares) return;
+
+            const pathSegments = getCurrentPathSegments();
+            if (pathSegments.length === 0) {
+                featuredSquares.style.display = 'none';
+                return;
+            }
+
+            featuredSquares.style.display = 'grid';
+
+            const subheadName = decodeURIComponent(pathSegments[pathSegments.length - 1]);
+            document.title = `${subheadName} - Vault`;
+
+            const albumsLink = document.getElementById('albumsTagLink');
+            const videoLink = document.getElementById('videoTagLink');
+            if (albumsLink) {
+                albumsLink.href = `../Image/albums.html?name=${encodeURIComponent(subheadName)}`;
+            }
+            if (videoLink) {
+                videoLink.href = `../Media/videotag.html?name=${encodeURIComponent(subheadName)}`;
+            }
+
+            const subheadItems = getCategoryItems();
+            if (videoLink && subheadItems.length > 0) {
+                const targetItem = subheadItems.length > 1 ? subheadItems[1] : subheadItems[0];
+                if (targetItem && targetItem.thumbnail && !videoLink.querySelector('img')) {
+                    const bgImg2 = document.createElement('img');
+                    bgImg2.src = targetItem.thumbnail;
+                    bgImg2.alt = targetItem.title || subheadName;
+                    bgImg2.style.cssText = "object-fit: cover; width: 100%; height: 100%; position: absolute; inset: 0; z-index: 1; border-radius: 20px;";
+                    videoLink.prepend(bgImg2);
+                }
+            }
         }
 
         function openAddThumbModal() {
@@ -618,10 +725,7 @@
                 await StorageDB.initDB();
             }
 
-            const activeThumbId = getActiveDedicatedThumbnailId();
-            if (activeThumbId) {
-                document.title = `Video Portal - ${decodeURIComponent(activeThumbId)}`;
-            }
+            renderVaultSubheadFeatures();
 
             const searchInput = document.getElementById('searchInput');
             if (searchInput) {
