@@ -226,10 +226,9 @@
                 const hasMovie = studiosLower.includes('movie');
                 if (!hasMovie) return false;
 
-                const thumbTitle = String(stream.thumbnailTitle || stream.thumbnail_title || stream.title || '').trim().toLowerCase();
-                const matchesTitle = targetNamesLower.size === 0 || (thumbTitle && targetNamesLower.has(thumbTitle));
-                const matchesStudio = studiosLower.some(st => targetNamesLower.has(st));
-                return matchesStudio || matchesTitle;
+                const dedicatedThumbTitle = String(stream.thumbnailTitle || stream.thumbnail_title || '').trim().toLowerCase();
+                if (!dedicatedThumbTitle) return false;
+                return targetNamesLower.size === 0 || targetNamesLower.has(dedicatedThumbTitle);
             };
 
             const taggedFromMediaJson = mediaJsonStreams.filter(stream => hasMovieAndThumbnailTitle(stream));
