@@ -567,6 +567,10 @@
             return categoryJsonData;
         }
 
+        async function collectDataFromMediaCategoryJson() {
+            return await loadCategoryJsonFromFile();
+        }
+
         function persistCategoryJsonToFile(dataObj) {
             const normalized = saveCachedCategoryJson(dataObj);
             const jsonText = JSON.stringify(normalized, null, 2);
@@ -793,6 +797,11 @@
             if (urlEl) urlEl.value = '';
             closeAddThumbModal();
         }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            await collectDataFromMediaCategoryJson();
+            renderSubheadVaultFeatures();
+        });
     </script>
 </body>
 </html>
