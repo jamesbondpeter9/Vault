@@ -523,8 +523,13 @@
                 : null;
 
             const displayItems = activeHead
-                ? (activeHead.subheads || []).map(subName => ({ name: subName, isSubhead: true }))
-                : studioItems.map(head => ({ name: head.name, isSubhead: false, headObj: head }));
+                ? (activeHead.subheads || []).map(subName => ({ name: subName, isSubhead: true, hasSubheads: false }))
+                : studioItems.map(head => ({
+                    name: head.name,
+                    isSubhead: false,
+                    hasSubheads: Array.isArray(head.subheads) && head.subheads.length > 0,
+                    headObj: head
+                }));
 
             const sortedItems = displayItems.slice().sort((a, b) => a.name.localeCompare(b.name));
 
@@ -573,7 +578,7 @@
                 tag.textContent = item.name;
 
                 tag.onclick = () => {
-                    if (!item.isSubhead) {
+                    if (!item.isSubhead && item.hasSubheads) {
                         if (!selectedStudios.includes(item.name)) {
                             selectedStudios.push(item.name);
                         }
