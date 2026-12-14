@@ -1,8 +1,25 @@
 {
   "studio": [
     {
+      "id": "studio_0",
       "title": "Digital Playground",
       "thumbnail": "https://i.postimg.cc/GmyBvKmz/2.jpg",
-}
+      "createdAt": 1,
+      "subhead": [
+        {
+          "id": "subhead_0_0",
+          "title": "subhead title name",
+          "thumbnail": "subhead thumbmail name",
+          "createdAt": 1
+        }
+      ]
+    },
+    {
+      "id": "1797230136396_8br1w5",
+      "title": "AW",
+      "thumbnail": "https://i.postimg.cc/mr3yyBg6/3.jpg",
+      "createdAt": 1797230136396,
+      "subhead": []
+    }
   ]
 }
