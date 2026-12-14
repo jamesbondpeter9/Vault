@@ -225,12 +225,19 @@
                 console.warn('Media/videos.json tagging collection error:', e);
             }
 
+            const getStudioNames = (stream) => {
+                const rawStudios = [];
+                if (Array.isArray(stream.studios)) rawStudios.push(...stream.studios);
+                if (stream.studio) rawStudios.push(stream.studio);
+                if (stream.studioName) rawStudios.push(stream.studioName);
+                if (stream.studio_name) rawStudios.push(stream.studio_name);
+                return rawStudios.filter(Boolean).map(st => String(st).trim());
+            };
+
             const hasMovieAndThumbnailTitle = (stream) => {
                 if (!stream) return false;
-                const studioList = Array.isArray(stream.studios)
-                    ? stream.studios
-                    : (stream.studio ? [stream.studio] : []);
-                const studiosLower = studioList.filter(Boolean).map(st => String(st).trim().toLowerCase());
+                const studioNames = getStudioNames(stream);
+                const studiosLower = studioNames.map(st => st.toLowerCase());
                 const streamTagType = String(stream.tagType || stream.tag_type || stream.tagMode || '').trim().toLowerCase();
 
                 const isStudioMode = rawTagMode === 'studio'
@@ -256,8 +263,14 @@
                 if (isMovieMode) {
                     const hasMovie = studiosLower.includes('movie') || streamTagType === 'movie';
                     if (!hasMovie) return false;
-                    if (!dedicatedThumbTitle) return false;
-                    return targetNamesLower.size === 0 || targetNamesLower.has(dedicatedThumbTitle);
+                    // Place entry according to its studio name (excluding the "Movie" tag itself)
+                    const studioNameTags = studiosLower.filter(st => st !== 'movie');
+                    if (targetNamesLower.size > 0) {
+                        const matchesStudioName = studioNameTags.some(st => targetNamesLower.has(st));
+                        const matchesThumbTitle = dedicatedThumbTitle && targetNamesLower.has(dedicatedThumbTitle);
+                        return matchesStudioName || matchesThumbTitle;
+                    }
+                    return studioNameTags.length > 0 || Boolean(dedicatedThumbTitle);
                 }
 
                 return false;
