@@ -629,9 +629,13 @@
             if (mediaIdx !== -1) {
                 const prefix = pathname.slice(0, mediaIdx + '/Media'.length);
                 candidates.push(`${prefix}/videos.json`);
+                candidates.push(`${prefix.replace('/Media', '/media')}/videos.json`);
             }
-            candidates.push(MEDIA_VIDEOS_JSON_PATH);
-            candidates.push(VIDEOS_JSON_PATH);
+            candidates.push('/Media/videos.json');
+            candidates.push('/media/videos.json');
+            candidates.push('./videos.json');
+            candidates.push('videos.json');
+            candidates.push('../Media/videos.json');
             return Array.from(new Set(candidates));
         }
 
@@ -975,18 +979,11 @@
                 }
             }
 
-            const matchedMovieStreams = getDistributedStreamsForThumb('movie', thumbIdentifier, activeSubhead);
-            const matchedVideoStreams = getDistributedStreamsForThumb('video', thumbIdentifier, activeSubhead);
-
             if (!activeSubhead) {
                 if (hasSubheadThumbnails) {
                     const thumbId = encodeURIComponent(targetSubhead);
                     const baseUrl = window.location.href.split('#')[0].split('?')[0];
                     window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
-                } else if (matchedMovieStreams.length > 0 && matchedVideoStreams.length === 0) {
-                    window.location.href = getTagForMovieTagLink(thumbIdentifier, '');
-                } else if (matchedVideoStreams.length > 0 && matchedMovieStreams.length === 0) {
-                    window.location.href = getTagForVideoTagLink(thumbIdentifier, '');
                 } else {
                     selectedThumbnailName = thumbIdentifier;
                     selectedSubheadTitleName = '';
