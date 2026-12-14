@@ -362,6 +362,7 @@
         let modelLetterFilter = 'ALL';
         let modelSearchQuery = '';
         let studioItems = [];
+        let activeHeadStudio = null;
         let selectedStudios = [];
         let studioLetterFilter = 'ALL';
         let studioSearchQuery = '';
@@ -414,23 +415,48 @@
         }
 
         async function loadStudioTagsFromCategoryJson() {
-            const collectedNames = new Set();
-            const addTitleName = (val) => {
-                if (typeof val === 'string' && val.trim()) {
-                    collectedNames.add(val.trim());
-                }
-            };
+            const collectedHeads = [];
+            const seenHeadKeys = new Set();
+
             const extractFromPayload = (rawData) => {
                 if (!rawData || !Array.isArray(rawData.studio)) return;
                 rawData.studio.forEach(entry => {
                     if (!entry || typeof entry !== 'object') return;
-                    addTitleName(entry.title);
+                    const headTitle = typeof entry.title === 'string' ? entry.title.trim() : '';
+                    const subheads = [];
+                    const seenSubKeys = new Set();
+
                     if (Array.isArray(entry.subhead)) {
                         entry.subhead.forEach(sub => {
-                            if (sub && typeof sub === 'object') {
-                                addTitleName(sub.title);
+                            if (sub && typeof sub === 'object' && typeof sub.title === 'string') {
+                                const subTitle = sub.title.trim();
+                                if (subTitle) {
+                                    const subKey = subTitle.toLowerCase();
+                                    if (!seenSubKeys.has(subKey)) {
+                                        seenSubKeys.add(subKey);
+                                        subheads.push(subTitle);
+                                    }
+                                }
                             }
                         });
+                    }
+
+                    if (headTitle) {
+                        const headKey = headTitle.toLowerCase();
+                        if (!seenHeadKeys.has(headKey)) {
+                            seenHeadKeys.add(headKey);
+                            collectedHeads.push({ name: headTitle, subheads });
+                        } else {
+                            const existingHead = collectedHeads.find(h => h.name.toLowerCase() === headKey);
+                            if (existingHead) {
+                                subheads.forEach(subTitle => {
+                                    const subKey = subTitle.toLowerCase();
+                                    if (!existingHead.subheads.some(s => s.toLowerCase() === subKey)) {
+                                        existingHead.subheads.push(subTitle);
+                                    }
+                                });
+                            }
+                        }
                     }
                 });
             };
@@ -452,14 +478,14 @@
                     if (response && response.ok) {
                         const parsed = await response.json();
                         extractFromPayload(parsed);
-                        if (collectedNames.size > 0) {
+                        if (collectedHeads.length > 0) {
                             break;
                         }
                     }
                 } catch (e) {}
             }
 
-            if (collectedNames.size === 0) {
+            if (collectedHeads.length === 0) {
                 try {
                     const cachedRaw = localStorage.getItem('video_portal_category_json_cache');
                     if (cachedRaw) {
@@ -468,7 +494,8 @@
                 } catch (e) {}
             }
 
-            studioItems = Array.from(collectedNames).map(name => ({ name }));
+            studioItems = collectedHeads;
+            activeHeadStudio = null;
             renderStudioTags();
         }
 
@@ -483,43 +510,84 @@
                 return;
             }
 
-            const sortedStudios = studioItems.slice().sort((a, b) => a.name.localeCompare(b.name));
+            const currentHeadObj = activeHeadStudio
+                ? studioItems.find(h => h.name.toLowerCase() === activeHeadStudio.toLowerCase())
+                : null;
 
-            buildAZBar('studioAZBar', sortedStudios, studioLetterFilter, (selectedLetter) => {
+            if (activeHeadStudio && !currentHeadObj) {
+                activeHeadStudio = null;
+            }
+
+            const activeHead = activeHeadStudio
+                ? studioItems.find(h => h.name.toLowerCase() === activeHeadStudio.toLowerCase())
+                : null;
+
+            const displayItems = activeHead
+                ? (activeHead.subheads || []).map(subName => ({ name: subName, isSubhead: true }))
+                : studioItems.map(head => ({ name: head.name, isSubhead: false, headObj: head }));
+
+            const sortedItems = displayItems.slice().sort((a, b) => a.name.localeCompare(b.name));
+
+            buildAZBar('studioAZBar', sortedItems, studioLetterFilter, (selectedLetter) => {
                 studioLetterFilter = selectedLetter;
                 renderStudioTags();
             });
 
-            let filteredStudios = sortedStudios;
+            let filteredItems = sortedItems;
             if (studioLetterFilter !== 'ALL') {
-                filteredStudios = filteredStudios.filter(s => s.name.trim().charAt(0).toUpperCase() === studioLetterFilter);
+                filteredItems = filteredItems.filter(s => s.name.trim().charAt(0).toUpperCase() === studioLetterFilter);
             }
             if (studioSearchQuery) {
-                filteredStudios = filteredStudios.filter(s => s.name && s.name.toLowerCase().includes(studioSearchQuery));
+                filteredItems = filteredItems.filter(s => s.name && s.name.toLowerCase().includes(studioSearchQuery));
             }
 
             container.innerHTML = '';
 
-            if (filteredStudios.length === 0) {
-                const emptyMsg = studioSearchQuery
-                    ? `No studios matching '${studioSearchQuery}'`
-                    : `No studios starting with '${studioLetterFilter}'`;
-                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
+            if (activeHead) {
+                const backTag = document.createElement('div');
+                backTag.className = 'tag-pill';
+                backTag.textContent = `← ${activeHead.name}`;
+                backTag.onclick = () => {
+                    activeHeadStudio = null;
+                    studioLetterFilter = 'ALL';
+                    renderStudioTags();
+                };
+                container.appendChild(backTag);
+            }
+
+            if (filteredItems.length === 0) {
+                const emptyMsg = activeHead
+                    ? (studioSearchQuery
+                        ? `No subheads matching '${studioSearchQuery}' under ${activeHead.name}`
+                        : `No subheads under ${activeHead.name}`)
+                    : (studioSearchQuery
+                        ? `No studios matching '${studioSearchQuery}'`
+                        : `No studios starting with '${studioLetterFilter}'`);
+                container.innerHTML += `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
                 return;
             }
 
-            filteredStudios.forEach(studio => {
+            filteredItems.forEach(item => {
                 const tag = document.createElement('div');
-                tag.className = `tag-pill ${selectedStudios.includes(studio.name) ? 'selected' : ''}`;
-                tag.textContent = studio.name;
+                tag.className = `tag-pill ${selectedStudios.includes(item.name) ? 'selected' : ''}`;
+                tag.textContent = item.name;
 
                 tag.onclick = () => {
-                    if (selectedStudios.includes(studio.name)) {
-                        selectedStudios = selectedStudios.filter(s => s !== studio.name);
+                    if (!item.isSubhead) {
+                        if (!selectedStudios.includes(item.name)) {
+                            selectedStudios.push(item.name);
+                        }
+                        activeHeadStudio = item.name;
+                        studioLetterFilter = 'ALL';
+                        renderStudioTags();
                     } else {
-                        selectedStudios.push(studio.name);
+                        if (selectedStudios.includes(item.name)) {
+                            selectedStudios = selectedStudios.filter(s => s !== item.name);
+                        } else {
+                            selectedStudios.push(item.name);
+                        }
+                        renderStudioTags();
                     }
-                    renderStudioTags();
                 };
                 container.appendChild(tag);
             });
