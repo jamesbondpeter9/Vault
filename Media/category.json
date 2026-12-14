@@ -1,0 +1,14 @@
+{
+  "studio": [
+    {
+      "title": "title name",
+      "thumbnail": "thumbmail name",
+      "subhead": [
+        {
+          "title": "subhead title name",
+          "thumbnail": "subhead thumbmail name"
+        }
+      ]
+    }
+  ]
+}
