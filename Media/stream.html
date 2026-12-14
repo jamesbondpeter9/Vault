@@ -315,6 +315,19 @@
                         <div class="tag-section-wrapper">
                             <div class="tag-section-header">
                                 <div class="tag-section-header-left">
+                                    <span class="tag-section-title">Tag Studio</span>
+                                    <input type="text" id="studioTagSearchInput" class="tag-model-search-input" placeholder="Search studio..." oninput="handleStudioTagSearch(this.value)">
+                                </div>
+                            </div>
+                            <div class="az-bar" id="studioAZBar"></div>
+                            <div class="tags-container" id="studioTagsList">
+                                <span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No studios in category</span>
+                            </div>
+                        </div>
+
+                        <div class="tag-section-wrapper">
+                            <div class="tag-section-header">
+                                <div class="tag-section-header-left">
                                     <span class="tag-section-title">Tag Models</span>
                                     <input type="text" id="modelTagSearchInput" class="tag-model-search-input" placeholder="Search models..." oninput="handleModelTagSearch(this.value)">
                                 </div>
@@ -348,6 +361,15 @@
         let selectedModels = [];
         let modelLetterFilter = 'ALL';
         let modelSearchQuery = '';
+        let studioItems = [];
+        let selectedStudios = [];
+        let studioLetterFilter = 'ALL';
+        let studioSearchQuery = '';
+
+        function handleStudioTagSearch(query) {
+            studioSearchQuery = (query || '').trim().toLowerCase();
+            renderStudioTags();
+        }
 
         function handleModelTagSearch(query) {
             modelSearchQuery = (query || '').trim().toLowerCase();
@@ -391,8 +413,121 @@
             });
         }
 
+        async function loadStudioTagsFromCategoryJson() {
+            const collectedNames = new Set();
+            const addTitleName = (val) => {
+                if (typeof val === 'string' && val.trim()) {
+                    collectedNames.add(val.trim());
+                }
+            };
+            const extractFromPayload = (rawData) => {
+                if (!rawData || !Array.isArray(rawData.studio)) return;
+                rawData.studio.forEach(entry => {
+                    if (!entry || typeof entry !== 'object') return;
+                    addTitleName(entry.title);
+                    if (Array.isArray(entry.subhead)) {
+                        entry.subhead.forEach(sub => {
+                            if (sub && typeof sub === 'object') {
+                                addTitleName(sub.title);
+                            }
+                        });
+                    }
+                });
+            };
+
+            const candidates = [];
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const prefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                candidates.push(`${prefix}/category.json`);
+            }
+            candidates.push('/Media/category.json');
+            candidates.push('./category.json');
+
+            for (const jsonUrl of Array.from(new Set(candidates))) {
+                try {
+                    const response = await fetch(`${jsonUrl}?t=${Date.now()}`, { cache: 'no-store' });
+                    if (response && response.ok) {
+                        const parsed = await response.json();
+                        extractFromPayload(parsed);
+                        if (collectedNames.size > 0) {
+                            break;
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            if (collectedNames.size === 0) {
+                try {
+                    const cachedRaw = localStorage.getItem('video_portal_category_json_cache');
+                    if (cachedRaw) {
+                        extractFromPayload(JSON.parse(cachedRaw));
+                    }
+                } catch (e) {}
+            }
+
+            studioItems = Array.from(collectedNames).map(name => ({ name }));
+            renderStudioTags();
+        }
+
+        function renderStudioTags() {
+            const container = document.getElementById('studioTagsList');
+            const azBar = document.getElementById('studioAZBar');
+            if (!container || !azBar) return;
+
+            if (!studioItems || studioItems.length === 0) {
+                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No studios in category</span>`;
+                azBar.innerHTML = '';
+                return;
+            }
+
+            const sortedStudios = studioItems.slice().sort((a, b) => a.name.localeCompare(b.name));
+
+            buildAZBar('studioAZBar', sortedStudios, studioLetterFilter, (selectedLetter) => {
+                studioLetterFilter = selectedLetter;
+                renderStudioTags();
+            });
+
+            let filteredStudios = sortedStudios;
+            if (studioLetterFilter !== 'ALL') {
+                filteredStudios = filteredStudios.filter(s => s.name.trim().charAt(0).toUpperCase() === studioLetterFilter);
+            }
+            if (studioSearchQuery) {
+                filteredStudios = filteredStudios.filter(s => s.name && s.name.toLowerCase().includes(studioSearchQuery));
+            }
+
+            container.innerHTML = '';
+
+            if (filteredStudios.length === 0) {
+                const emptyMsg = studioSearchQuery
+                    ? `No studios matching '${studioSearchQuery}'`
+                    : `No studios starting with '${studioLetterFilter}'`;
+                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
+                return;
+            }
+
+            filteredStudios.forEach(studio => {
+                const tag = document.createElement('div');
+                tag.className = `tag-pill ${selectedStudios.includes(studio.name) ? 'selected' : ''}`;
+                tag.textContent = studio.name;
+
+                tag.onclick = () => {
+                    if (selectedStudios.includes(studio.name)) {
+                        selectedStudios = selectedStudios.filter(s => s !== studio.name);
+                    } else {
+                        selectedStudios.push(studio.name);
+                    }
+                    renderStudioTags();
+                };
+                container.appendChild(tag);
+            });
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
             await StorageDB.initDB();
+            await loadStudioTagsFromCategoryJson();
             renderModelTags();
 
             const urlInput = document.getElementById('streamUrl');
@@ -560,6 +695,7 @@
                     url,
                     thumbnail: thumbnail || '',
                     models: selectedModels,
+                    studios: selectedStudios,
                     type: 'stream',
                     createdAt: Date.now()
                 });
