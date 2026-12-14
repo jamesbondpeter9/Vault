@@ -202,6 +202,38 @@
                 [rawTag, displayTagName].filter(Boolean).map(v => v.toLowerCase())
             );
 
+            // Collect tagged streams directly from Media/videos.json (with ./videos.json fallback)
+            let mediaJsonStreams = [];
+            try {
+                const mediaRes = await fetch('Media/videos.json');
+                const targetRes = mediaRes.ok ? mediaRes : await fetch('./videos.json');
+                if (targetRes && targetRes.ok) {
+                    const mediaData = await targetRes.json();
+                    mediaJsonStreams = Array.isArray(mediaData)
+                        ? mediaData
+                        : (mediaData.streams || mediaData.videos || []);
+                }
+            } catch (e) {
+                console.warn('Media/videos.json tagging collection error:', e);
+            }
+
+            const taggedFromMediaJson = mediaJsonStreams.filter(stream => {
+                if (!stream) return false;
+                const studioList = Array.isArray(stream.studios)
+                    ? stream.studios
+                    : (stream.studio ? [stream.studio] : []);
+                return studioList.some(st => st && targetNamesLower.has(String(st).trim().toLowerCase()));
+            });
+
+            taggedFromMediaJson.forEach(taggedStream => {
+                const exists = allStreams.some(
+                    s => s && s.url === taggedStream.url && s.title === taggedStream.title
+                );
+                if (!exists) {
+                    allStreams.push(taggedStream);
+                }
+            });
+
             const matchedStreams = allStreams.filter(stream => {
                 if (!stream) return false;
                 const studioList = Array.isArray(stream.studios)
