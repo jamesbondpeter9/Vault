@@ -497,12 +497,14 @@
                         id: entry && entry.id ? String(entry.id) : `studio_${idx}`,
                         title: entry && entry.title ? String(entry.title) : '',
                         thumbnail: entry && entry.thumbnail ? String(entry.thumbnail) : '',
+                        movieTag: entry && (entry.movieTag || entry.movie_tag || entry.movie) ? String(entry.movieTag || entry.movie_tag || entry.movie) : '',
                         createdAt: entry && entry.createdAt ? entry.createdAt : idx + 1,
                         subhead: Array.isArray(entry && entry.subhead)
                             ? entry.subhead.map((sub, subIdx) => ({
                                 id: sub && sub.id ? String(sub.id) : `subhead_${idx}_${subIdx}`,
                                 title: sub && sub.title ? String(sub.title) : '',
                                 thumbnail: sub && sub.thumbnail ? String(sub.thumbnail) : '',
+                                movieTag: sub && (sub.movieTag || sub.movie_tag || sub.movie) ? String(sub.movieTag || sub.movie_tag || sub.movie) : '',
                                 createdAt: sub && sub.createdAt ? sub.createdAt : subIdx + 1
                             }))
                             : []
@@ -657,6 +659,7 @@
                     id: sub.id || `subhead_${subIdx}`,
                     title: sub.title || '',
                     thumbnail: sub.thumbnail || '',
+                    movieTag: sub.movieTag || '',
                     createdAt: sub.createdAt || subIdx + 1
                 }));
             }
@@ -669,8 +672,37 @@
                 id: entry.id || `studio_${idx}`,
                 title: entry.title || '',
                 thumbnail: entry.thumbnail || '',
+                movieTag: entry.movieTag || '',
                 createdAt: entry.createdAt || idx + 1
             }));
+        }
+
+        function getCategoryItems() {
+            const activeSubhead = getSelectedSubheadName();
+            if (activeSubhead) {
+                const subItems = getJsonSubheadItems(activeSubhead);
+                if (subItems.length > 0) return subItems;
+                try {
+                    const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
+                    if (rawSub) {
+                        const parsedSub = JSON.parse(rawSub);
+                        if (Array.isArray(parsedSub)) return parsedSub;
+                    }
+                } catch (e) {}
+                return [];
+            }
+
+            const frontItems = getJsonFrontPageItems();
+            if (frontItems.length > 0) return frontItems;
+
+            try {
+                const rawItems = localStorage.getItem(CATEGORY_STORAGE_KEY);
+                if (rawItems) {
+                    const parsed = JSON.parse(rawItems);
+                    if (Array.isArray(parsed)) return parsed;
+                }
+            } catch (e) {}
+            return [];
         }
 
         function getMovieTagUrlFromActiveSubhead(activeSubhead) {
@@ -757,6 +789,76 @@
             }
         }
 
+        function renderPagination(totalItems) {
+            const bar = document.getElementById('paginationBar');
+            if (!bar) return;
+            const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+            if (totalPages <= 1) {
+                bar.innerHTML = '';
+                return;
+            }
+            bar.innerHTML = `
+                <button type="button" class="page-btn" ${currentPage <= 1 ? 'disabled' : ''} onclick="changePage(${currentPage - 1})">Prev</button>
+                <span class="page-info">Page ${currentPage} of ${totalPages}</span>
+                <button type="button" class="page-btn" ${currentPage >= totalPages ? 'disabled' : ''} onclick="changePage(${currentPage + 1})">Next</button>
+            `;
+        }
+
+        function changePage(nextPage) {
+            currentPage = Math.max(1, nextPage);
+            renderGrid();
+        }
+
+        function renderGrid() {
+            const grid = document.getElementById('streamsGrid');
+            if (!grid) return;
+
+            const allItems = getCategoryItems();
+            const q = (currentSearchQuery || '').trim().toLowerCase();
+            const filtered = q
+                ? allItems.filter(item => item && String(item.title || '').toLowerCase().includes(q))
+                : allItems;
+
+            const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+            if (currentPage > totalPages) currentPage = totalPages;
+
+            const startIdx = (currentPage - 1) * pageSize;
+            const pageItems = filtered.slice(startIdx, startIdx + pageSize);
+
+            grid.innerHTML = '';
+            if (pageItems.length === 0) {
+                grid.innerHTML = `<div style="color: var(--text-muted, #ccc); padding: 40px; text-align: center; width: 100%;">No thumbnails found.</div>`;
+                renderPagination(filtered.length);
+                return;
+            }
+
+            pageItems.forEach((item, idx) => {
+                const card = document.createElement('div');
+                card.className = 'mondrian-card landscape';
+                card.onclick = () => openDedicatedThumbnailPage(item, startIdx + idx);
+
+                const thumbDiv = document.createElement('div');
+                thumbDiv.className = 'mondrian-thumb';
+
+                if (item && item.thumbnail) {
+                    const img = document.createElement('img');
+                    img.src = item.thumbnail;
+                    img.alt = item.title || '';
+                    thumbDiv.appendChild(img);
+                } else {
+                    const label = document.createElement('span');
+                    label.style.cssText = 'color:#fff;font-weight:700;font-size:1rem;padding:12px;text-align:center;';
+                    label.textContent = (item && item.title) || 'Category';
+                    thumbDiv.appendChild(label);
+                }
+
+                card.appendChild(thumbDiv);
+                grid.appendChild(card);
+            });
+
+            renderPagination(filtered.length);
+        }
+
         function openAddThumbModal() {
             const modal = document.getElementById('addThumbModal');
             if (modal) {
@@ -796,11 +898,42 @@
             if (titleEl) titleEl.value = '';
             if (urlEl) urlEl.value = '';
             closeAddThumbModal();
+            renderGrid();
+        }
+
+        function openSearchModal() {
+            const modal = document.getElementById('searchModal');
+            if (modal) modal.style.display = 'flex';
+            const input = document.getElementById('searchInput');
+            if (input) {
+                input.value = currentSearchQuery;
+                input.focus();
+                input.oninput = (e) => {
+                    currentSearchQuery = e.target.value || '';
+                    currentPage = 1;
+                    renderGrid();
+                };
+            }
+        }
+
+        function closeSearchModal() {
+            const modal = document.getElementById('searchModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function clearSearchFilter() {
+            currentSearchQuery = '';
+            const input = document.getElementById('searchInput');
+            if (input) input.value = '';
+            currentPage = 1;
+            renderGrid();
+            closeSearchModal();
         }
 
         document.addEventListener('DOMContentLoaded', async () => {
             await collectDataFromMediaCategoryJson();
             renderSubheadVaultFeatures();
+            renderGrid();
         });
     </script>
 </body>
