@@ -536,7 +536,7 @@
             const subheadPath = [...currentPath, thumbKey];
             const subheadOfSubheadPath = [...subheadPath, 'subhead'];
 
-            // If clicking a thumbnail opens a page that already has thumbnails, open after clicking subhead-of-subhead thumbnail
+            // If clicking a thumbnail opens a page that already has thumbnails, skip that first clicking thumbnail page and open after clicking subhead-of-subhead thumbnail
             const targetPath = hasExistingThumbnailsAtPath(subheadPath) ? subheadOfSubheadPath : subheadPath;
             const encodedPath = encodeURIComponent(targetPath.join('__'));
             const baseUrl = window.location.href.split('#')[0].split('?')[0];
@@ -549,6 +549,16 @@
 
             const pathSegments = getCurrentPathSegments();
             if (pathSegments.length === 0) {
+                featuredSquares.style.display = 'none';
+                return;
+            }
+
+            const subheadItems = getCategoryItems();
+            const hasStoredThumbnails = Array.isArray(subheadItems) && subheadItems.length > 0;
+
+            // Show the two cards only when the clicked thumbnail page does not store any thumbnails;
+            // if it already stores thumbnails, do not show the first clicking thumbnail page
+            if (hasStoredThumbnails) {
                 featuredSquares.style.display = 'none';
                 return;
             }
@@ -567,7 +577,6 @@
                 videoLink.href = `../Media/videotag.html?name=${encodeURIComponent(subheadName)}`;
             }
 
-            const subheadItems = getCategoryItems();
             if (videoLink && subheadItems.length > 0) {
                 const targetItem = subheadItems.length > 1 ? subheadItems[1] : subheadItems[0];
                 if (targetItem && targetItem.thumbnail && !videoLink.querySelector('img')) {
@@ -645,6 +654,7 @@
 
             currentPage = 1;
             closeAddThumbModal();
+            renderVaultSubheadFeatures();
             renderPortalStreams();
         }
 
