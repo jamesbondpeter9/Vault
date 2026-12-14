@@ -150,7 +150,9 @@
             if (typeof StorageDB !== 'undefined') {
                 try {
                     await StorageDB.initDB();
-                    allStreams = StorageDB.getVideoStreams() || [];
+                    allStreams = (typeof StorageDB.getVideoStreams === 'function'
+                        ? StorageDB.getVideoStreams()
+                        : (typeof StorageDB.getStreams === 'function' ? StorageDB.getStreams() : [])) || [];
                 } catch (e) {
                     console.warn('StorageDB init error:', e);
                 }
@@ -159,44 +161,122 @@
             // 2. Bridge Fallback: Check localStorage if StorageDB returned empty
             if (allStreams.length === 0) {
                 try {
-                    const localData = localStorage.getItem('portal_streams') || localStorage.getItem('streams');
+                    const localData = localStorage.getItem('video_portal_streams_db')
+                        || localStorage.getItem('video_portal_videos_json_cache')
+                        || localStorage.getItem('portal_streams')
+                        || localStorage.getItem('portal_videos')
+                        || localStorage.getItem('streams');
                     if (localData) {
                         const parsed = JSON.parse(localData);
-                        allStreams = Array.isArray(parsed) ? parsed : (parsed.streams || []);
+                        allStreams = Array.isArray(parsed) ? parsed : (parsed.streams || parsed.videos || []);
                     }
                 } catch (e) {
                     console.warn('LocalStorage stream fallback error:', e);
                 }
             }
 
-            // 3. Direct Fetch Fallback: Load directly from root videos.json if needed
-            if (allStreams.length === 0) {
-                try {
-                    const res = await fetch('../Media/videos.json');
-                    if (res.ok) {
-                        const data = await res.json();
-                        allStreams = data.streams || [];
-                    }
-                } catch (e) {
-                    console.warn('Direct JSON fetch fallback error:', e);
+            const params = new URLSearchParams(window.location.search);
+            const rawTag = decodeURIComponent(
+                params.get('tag')
+                ?? params.get('name')
+                ?? params.get('subhead')
+                ?? ''
+            ).trim();
+            const rawSubheadTitle = decodeURIComponent(params.get('subheadTitle') ?? '').trim();
+            const rawHeaderTitle = decodeURIComponent(params.get('headerTitle') ?? '').trim();
+            const isCategoryTagRequest = params.has('tag') || params.has('subheadTitle') || params.has('headerTitle');
+
+            const tagSegments = rawTag.split('/').map(s => s.trim()).filter(Boolean);
+            const leafTagName = tagSegments.length > 0 ? tagSegments[tagSegments.length - 1] : rawTag;
+            const displayTagName = rawHeaderTitle || rawSubheadTitle || leafTagName || rawTag;
+
+            if (displayTagName) {
+                document.getElementById('tagTitle').textContent = `${displayTagName} - Videos`;
+                document.title = `${displayTagName} Videos - Portal`;
+                if (isCategoryTagRequest) {
+                    document.getElementById('tagSubtitle').textContent = 'Videos tagged under this studio';
                 }
             }
 
-            const params = new URLSearchParams(window.location.search);
-            const modelName = decodeURIComponent(params.get('name') ?? '').trim();
+            const targetNamesLower = new Set(
+                [rawTag, leafTagName, rawSubheadTitle, ...tagSegments]
+                    .filter(Boolean)
+                    .map(v => v.toLowerCase())
+            );
 
-            if (modelName) {
-                document.getElementById('tagTitle').textContent = `${modelName} - Videos`;
-                document.title = `${modelName} Videos - Portal`;
+            // 3. Direct Fetch: Always collect fresh streams from Media/videos.json
+            let mediaJsonStreams = [];
+            try {
+                const mediaRes = await fetch(`./videos.json?t=${Date.now()}`, { cache: 'no-store' });
+                const targetRes = mediaRes.ok ? mediaRes : await fetch(`../Media/videos.json?t=${Date.now()}`, { cache: 'no-store' });
+                if (targetRes && targetRes.ok) {
+                    const mediaData = await targetRes.json();
+                    mediaJsonStreams = Array.isArray(mediaData)
+                        ? mediaData
+                        : (mediaData.streams || mediaData.videos || []);
+                }
+            } catch (e) {
+                console.warn('Direct JSON fetch fallback error:', e);
             }
 
-            const matchedStreams = allStreams.filter(stream => 
-                stream.models && stream.models.some(m => m.trim().toLowerCase() === modelName.toLowerCase())
-            );
+            mediaJsonStreams.forEach(taggedStream => {
+                const exists = allStreams.some(
+                    s => s && s.url === taggedStream.url && s.title === taggedStream.title
+                );
+                if (!exists) {
+                    allStreams.push(taggedStream);
+                }
+            });
+
+            const getStudioNames = (stream) => {
+                const rawStudios = [];
+                if (Array.isArray(stream.studios)) rawStudios.push(...stream.studios);
+                if (typeof stream.studios === 'string') rawStudios.push(...stream.studios.split(','));
+                if (stream.studio) rawStudios.push(stream.studio);
+                if (stream.studioName) rawStudios.push(stream.studioName);
+                if (stream.studio_name) rawStudios.push(stream.studio_name);
+                return rawStudios.filter(Boolean).map(st => String(st).trim());
+            };
+
+            const isVideoTagValue = (val) => {
+                const low = String(val || '').trim().toLowerCase();
+                return low === 'video' || low === 'videos' || low === 'video tag';
+            };
+
+            const matchesStream = (stream) => {
+                if (!stream || targetNamesLower.size === 0) return false;
+
+                // Match by model name (original behavior when opened from Models page)
+                const modelMatch = Array.isArray(stream.models)
+                    && stream.models.some(m => targetNamesLower.has(String(m || '').trim().toLowerCase()));
+                if (!isCategoryTagRequest && modelMatch) {
+                    return true;
+                }
+
+                // Match by "Video" tag + thumbnail/studio title in studios
+                const studioNames = getStudioNames(stream);
+                const studiosLower = studioNames.map(st => st.toLowerCase());
+                const streamTagType = String(stream.tagType || stream.tag_type || stream.tagMode || stream.type || '').trim().toLowerCase();
+                const hasVideoTag = studiosLower.some(st => isVideoTagValue(st)) || isVideoTagValue(streamTagType);
+                const dedicatedThumbTitle = String(stream.thumbnailTitle || stream.thumbnail_title || '').trim().toLowerCase();
+
+                if (hasVideoTag) {
+                    const studioNameTags = studiosLower.filter(st => !isVideoTagValue(st));
+                    const matchesStudioName = studioNameTags.some(st => targetNamesLower.has(st));
+                    const matchesThumbTitle = Boolean(dedicatedThumbTitle) && targetNamesLower.has(dedicatedThumbTitle);
+                    if (matchesStudioName || matchesThumbTitle) {
+                        return true;
+                    }
+                }
+
+                return modelMatch;
+            };
+
+            const matchedStreams = allStreams.filter(stream => matchesStream(stream));
 
             const grid = document.getElementById('tagGrid');
             if (matchedStreams.length === 0) {
-                grid.innerHTML = `<div style="grid-column: span 4; text-align: center; color: var(--text-muted); padding: 60px;">No tagged videos found for this model.</div>`;
+                grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 60px;">${isCategoryTagRequest ? 'No tagged videos found for this category.' : 'No tagged videos found for this model.'}</div>`;
                 return;
             }
 
