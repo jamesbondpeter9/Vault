@@ -23,8 +23,11 @@
             margin-left: auto;
             margin-right: auto;
         }
+        @media(max-width: 900px) { .nav-bar-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media(max-width: 500px) {
             .nav-bar-compact {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: 2px;
                 margin-bottom: 20px;
                 max-width: 100% !important;
@@ -72,7 +75,14 @@
             padding-right: 2px;
             box-sizing: border-box;
         }
-        @media(max-width: 500px) {
+        @media(max-width: 1400px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
+        @media(max-width: 900px) { 
+            .home-grid { 
+                grid-template-columns: minmax(0, 1fr); 
+                grid-auto-rows: auto;
+            } 
+        }
+        @media(max-width: 500px) { 
             /* One thumbnail per horizontal row on mobile with 0.5px left/right display edge gap */
             html, body {
                 overflow-x: hidden !important;
@@ -87,7 +97,7 @@
                 margin-right: 0 !important;
                 overflow-x: hidden !important;
             }
-            .home-grid {
+            .home-grid { 
                 display: grid !important;
                 grid-template-columns: minmax(0, 1fr) !important;
                 grid-auto-rows: auto !important;
@@ -100,7 +110,7 @@
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
-            }
+            } 
         }
 
         .mondrian-card {
@@ -130,8 +140,28 @@
         .mondrian-card.landscape { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 16 / 9; }
         .mondrian-card.square { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 1 / 1; }
 
+        @media(max-width: 900px) {
+            .mondrian-card.portrait,
+            .mondrian-card.landscape,
+            .mondrian-card.square {
+                grid-column: 1 / -1;
+                grid-row: auto;
+            }
+        }
+
         /* Mobile section */
         @media(max-width: 500px) {
+            .vault-grid {
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 5px !important;
+                padding: 0 0.5px !important;
+                margin: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+            }
+
             .mondrian-card {
                 grid-column: 1 / -1 !important;
                 grid-row: auto !important;
@@ -196,6 +226,38 @@
                 image-rendering: high-dpi;
             }
 
+            .mondrian-overlay {
+                display: none !important;
+            }
+
+            .mondrian-thumb button[title="Delete Photo"] {
+                display: none !important;
+            }
+
+            .mondrian-nav-box {
+                height: 52px !important;
+                font-size: 0.85rem !important;
+                border-radius: 12px !important;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: transparent;
+                color: #fff;
+                border: 1px solid var(--card-border);
+                text-decoration: none;
+                box-sizing: border-box;
+                font-family: 'Plus Jakarta Sans', sans-serif;
+                font-weight: 700;
+                transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            }
+
+            .mondrian-nav-box:hover {
+                background: #fff;
+                color: #000;
+                border-color: #fff;
+                transform: translateY(-1px);
+            }
+
             .mobile-hide-nav {
                 display: block;
             }
@@ -226,6 +288,11 @@
             margin: 0 auto;
             display: block;
             border-radius: 12px;
+        }
+
+        .mondrian-overlay {
+            position: none;
+            display: none !important;
         }
 
         /* Pagination Controls Styling */
@@ -264,32 +331,6 @@
             font-weight: 700;
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
-
-        /* Subhead Vault Featured Squares */
-        .featured-squares-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 2px;
-            margin-bottom: 24px;
-            max-width: 1700px;
-            margin-left: auto;
-            margin-right: auto;
-        }
-        @media(max-width: 900px) { .featured-squares-grid { grid-template-columns: 1fr; } }
-
-        .featured-square-card {
-            background: var(--card-bg, #111);
-            border: 1px solid var(--card-border, #333);
-            border-radius: 20px;
-            overflow: hidden;
-            position: relative;
-            aspect-ratio: auto !important;
-            height: calc(180px * 3.3 + 4px);
-            box-shadow: 0 15px 30px rgba(0,0,0,0.6), var(--neon-glow);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
     </style>
 
     <!-- Smooth Mobile Browser Detection & Thumbnail Brightness Guard -->
@@ -309,6 +350,7 @@
                     ? window.matchMedia(MOBILE_MQ).matches
                     : (window.innerWidth <= 500);
 
+                // Mobile browser if explicitly mobile UA/ClientHints, or coarse-pointer touch device on mobile viewport
                 return uaDataMobile || uaMobile || (isSmallViewport && (hasCoarsePointer || hasTouch));
             }
 
@@ -334,6 +376,7 @@
                 rafId = (window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); })(applyMobileBrowserState);
             }
 
+            // Immediate pre-paint evaluation
             applyMobileBrowserState();
 
             if (typeof window.matchMedia === 'function') {
@@ -357,29 +400,13 @@
 </head>
 <body>
     <div class="site-container">
-        <!-- Compact Top Nav Bar -->
+        <!-- Compact Top Nav Bar (Photostream removed) -->
         <div class="nav-bar-compact">
             <a href="../index.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Home</div></a>
             <a href="javascript:void(0)" onclick="openAddThumbModal()" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.2rem; font-weight: 900;" title="Add Thumbnail URL">+</div></a>
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1rem; font-weight: 800;" title="Search">🔍</div></a>
         </div>
-
-        <!-- Subhead Vault Featured Squares (shown when opening a thumbnail's subhead webpage) -->
-        <div class="featured-squares-grid" id="featuredSquares" style="display:none;">
-            <!-- Left Square (Albums - connected to Image/albums.html) -->
-            <div class="featured-square-card">
-                <div id="featThumb1" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
-                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Albums</a>
-                </div>
-            </div>
-            <!-- Right Square (Videos - connected to Media/videotag.html) -->
-            <div class="featured-square-card">
-                <div id="featThumb2" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
-                    <a id="videoTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Videos</a>
-                </div>
-            </div>
-        </div>
-
+        
         <div class="home-grid" id="streamsGrid"></div>
         <div class="pagination-bar" id="paginationBar"></div>
 
@@ -414,7 +441,7 @@
             </div>
         </div>
     </div>
-
+    
     <script src="../config.js"></script>
     <script src="storage.js"></script>
     <script src="../github-sync.js"></script>
@@ -423,13 +450,14 @@
         const pageSize = 20;
         let currentSearchQuery = '';
         const CATEGORY_STORAGE_KEY = 'video_portal_category_items';
+        const DEDICATED_THUMB_STORAGE_PREFIX = 'video_portal_dedicated_thumb_';
         const SUBHEAD_STORAGE_PREFIX = 'video_portal_category_subhead_';
         const CATEGORY_JSON_PATH = './category.json';
         const MEDIA_CATEGORY_JSON_PATH = '/Media/category.json';
         const CATEGORY_JSON_CACHE_KEY = 'video_portal_category_json_cache';
         let categoryJsonData = { studio: [] };
 
-        function getSelectedSubheadName() {
+        function getActiveSubheadOrThumbId() {
             const params = new URLSearchParams(window.location.search);
             const paramSubhead = params.get('subhead') || params.get('name') || params.get('thumbId') || params.get('thumb') || '';
             if (paramSubhead) {
@@ -437,6 +465,9 @@
             }
             if (window.location.hash && window.location.hash.startsWith('#subhead=')) {
                 return decodeURIComponent(window.location.hash.slice(9));
+            }
+            if (window.location.hash && window.location.hash.startsWith('#thumb=')) {
+                return decodeURIComponent(window.location.hash.slice(7));
             }
             const pathname = window.location.pathname || '';
             const lowerPath = pathname.toLowerCase();
@@ -449,6 +480,15 @@
                 }
             }
             return '';
+        }
+
+        function getActiveDedicatedThumbnailId() {
+            return getActiveSubheadOrThumbId();
+        }
+
+        function getCurrentStorageKey() {
+            const activeThumbId = getActiveDedicatedThumbnailId();
+            return activeThumbId ? `${DEDICATED_THUMB_STORAGE_PREFIX}${activeThumbId}` : CATEGORY_STORAGE_KEY;
         }
 
         function getSubheadStorageKey(subheadName) {
@@ -571,11 +611,10 @@
             }
 
             const lowerSubhead = String(activeSubhead).toLowerCase();
-            let parentIndex = currentJson.studio.findIndex((entry, idx) =>
+            let parentIndex = currentJson.studio.findIndex((entry) =>
                 (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
                 (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
-                String(entry && entry.createdAt) === String(activeSubhead) ||
-                String(idx) === String(activeSubhead)
+                String(entry && entry.createdAt) === String(activeSubhead)
             );
 
             if (parentIndex === -1) {
@@ -606,11 +645,10 @@
         function getJsonSubheadItems(activeSubhead) {
             const currentJson = loadCachedCategoryJson();
             const lowerSubhead = String(activeSubhead).toLowerCase();
-            const parentEntry = currentJson.studio.find((entry, idx) =>
+            const parentEntry = currentJson.studio.find((entry) =>
                 (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
                 (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
-                String(entry && entry.createdAt) === String(activeSubhead) ||
-                String(idx) === String(activeSubhead)
+                String(entry && entry.createdAt) === String(activeSubhead)
             );
 
             if (parentEntry && Array.isArray(parentEntry.subhead)) {
@@ -634,236 +672,343 @@
             }));
         }
 
+        function openDedicatedThumbnailPage(stream, index) {
+            const activeSubhead = getActiveSubheadOrThumbId();
+            const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
+            const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
+            const thumbId = encodeURIComponent(targetSubhead);
+            const baseUrl = window.location.href.split('#')[0].split('?')[0];
+            window.location.href = `${baseUrl}?thumbId=${thumbId}`;
+        }
+
+        function openAddThumbModal() {
+            document.getElementById('addThumbModal').style.display = 'flex';
+            const titleInput = document.getElementById('thumbTitleInput');
+            const urlInput = document.getElementById('thumbUrlInput');
+            if (titleInput) titleInput.value = '';
+            urlInput.value = '';
+            if (titleInput) {
+                titleInput.focus();
+            } else {
+                urlInput.focus();
+            }
+        }
+
+        function closeAddThumbModal() {
+            document.getElementById('addThumbModal').style.display = 'none';
+        }
+
         function getCategoryItems() {
-            const activeSubhead = getSelectedSubheadName();
+            const activeSubhead = getActiveSubheadOrThumbId();
             if (activeSubhead) {
                 const subItems = getJsonSubheadItems(activeSubhead);
                 if (subItems.length > 0) return subItems;
+
                 try {
                     const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
                     if (rawSub) {
                         const parsedSub = JSON.parse(rawSub);
-                        if (Array.isArray(parsedSub)) return parsedSub;
+                        if (Array.isArray(parsedSub) && parsedSub.length > 0) return parsedSub;
                     }
                 } catch (e) {}
-                return [];
+            } else {
+                const frontItems = getJsonFrontPageItems();
+                if (frontItems.length > 0) return frontItems;
             }
 
-            const frontItems = getJsonFrontPageItems();
-            if (frontItems.length > 0) return frontItems;
-
+            const storageKey = getCurrentStorageKey();
+            let localCategoryItems = [];
             try {
-                const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
-                    if (Array.isArray(parsed)) return parsed;
+                const rawCat = localStorage.getItem(storageKey);
+                if (rawCat) {
+                    const parsed = JSON.parse(rawCat);
+                    if (Array.isArray(parsed)) localCategoryItems = parsed;
                 }
             } catch (e) {}
-            return [];
-        }
 
-        function openDedicatedThumbnailPage(stream, index) {
-            const activeSubhead = getSelectedSubheadName();
-            const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
-            const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
-
-            const pathname = window.location.pathname || '';
-            const lowerPath = pathname.toLowerCase();
-            const mediaIdx = lowerPath.indexOf('/media/');
-            if (mediaIdx !== -1) {
-                const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
-                const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
-                window.location.href = `${origin}${baseMediaPrefix}/Category.html?subhead=${encodeURIComponent(targetSubhead)}`;
-                return;
-            }
-            const baseUrl = window.location.href.split('#')[0].split('?')[0];
-            window.location.href = `${baseUrl}?subhead=${encodeURIComponent(targetSubhead)}`;
-        }
-
-        function renderPagination(totalItems) {
-            const bar = document.getElementById('paginationBar');
-            if (!bar) return;
-            const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-            if (totalPages <= 1) {
-                bar.innerHTML = '';
-                return;
-            }
-            bar.innerHTML = `
-                <button type="button" class="page-btn" ${currentPage <= 1 ? 'disabled' : ''} onclick="changePage(${currentPage - 1})">Prev</button>
-                <span class="page-info">Page ${currentPage} of ${totalPages}</span>
-                <button type="button" class="page-btn" ${currentPage >= totalPages ? 'disabled' : ''} onclick="changePage(${currentPage + 1})">Next</button>
-            `;
-        }
-
-        function changePage(nextPage) {
-            currentPage = Math.max(1, nextPage);
-            renderFrontPageThumbnails();
-        }
-
-        function renderFrontPageThumbnails() {
-            const grid = document.getElementById('streamsGrid');
-            if (!grid) return;
-
-            const activeSubhead = getSelectedSubheadName();
-            const featuredSquares = document.getElementById('featuredSquares');
-            if (activeSubhead) {
-                renderSubheadVaultFeatures();
-                grid.innerHTML = '';
-                renderPagination(0);
-                return;
-            }
-            if (featuredSquares) featuredSquares.style.display = 'none';
-
-            const allItems = getCategoryItems();
-            const q = (currentSearchQuery || '').trim().toLowerCase();
-            const filtered = q
-                ? allItems.filter(item => item && String(item.title || '').toLowerCase().includes(q))
-                : allItems;
-
-            const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-            if (currentPage > totalPages) currentPage = totalPages;
-
-            const startIdx = (currentPage - 1) * pageSize;
-            const pageItems = filtered.slice(startIdx, startIdx + pageSize);
-
-            grid.innerHTML = '';
-            if (pageItems.length === 0) {
-                grid.innerHTML = `<div style="color: var(--text-muted, #ccc); padding: 40px; text-align: center; width: 100%;">No category thumbnails found.</div>`;
-                renderPagination(filtered.length);
-                return;
-            }
-
-            pageItems.forEach((stream, idx) => {
-                const card = document.createElement('div');
-                card.className = 'mondrian-card landscape';
-                card.onclick = () => openDedicatedThumbnailPage(stream, startIdx + idx);
-
-                const thumbDiv = document.createElement('div');
-                thumbDiv.className = 'mondrian-thumb';
-
-                if (stream && stream.thumbnail) {
-                    const img = document.createElement('img');
-                    img.src = stream.thumbnail;
-                    img.alt = stream.title || '';
-                    img.className = 'lazy-thumb';
-                    img.onload = () => {
-                        if (!img.naturalHeight) return;
-                        const ratio = img.naturalWidth / img.naturalHeight;
-                        if (ratio < 0.85) {
-                            card.className = 'mondrian-card portrait';
-                        } else if (ratio > 1.25) {
-                            card.className = 'mondrian-card landscape';
-                        } else {
-                            card.className = 'mondrian-card square';
-                        }
-                    };
-                    thumbDiv.appendChild(img);
-                } else {
-                    const label = document.createElement('span');
-                    label.style.cssText = 'color:#fff;font-weight:700;font-size:1rem;padding:12px;text-align:center;';
-                    label.textContent = (stream && stream.title) || 'Category';
-                    thumbDiv.appendChild(label);
-                }
-
-                card.appendChild(thumbDiv);
-                grid.appendChild(card);
-            });
-
-            renderPagination(filtered.length);
-        }
-
-        function renderSubheadVaultFeatures() {
-            const featuredSquares = document.getElementById('featuredSquares');
-            if (!featuredSquares) return;
-
-            const activeSubhead = getSelectedSubheadName();
-            if (!activeSubhead) {
-                featuredSquares.style.display = 'none';
-                return;
-            }
-
-            featuredSquares.style.display = 'grid';
-
-            const albumsLink = document.getElementById('albumsTagLink');
-            if (albumsLink) {
-                albumsLink.href = `../Image/albums.html?album=${encodeURIComponent(activeSubhead)}`;
-            }
-
-            const videoLink = document.getElementById('videoTagLink');
-            if (videoLink) {
-                videoLink.href = `videotag.html?tag=${encodeURIComponent(activeSubhead)}`;
-            }
-        }
-
-        function openAddThumbModal() {
-            const modal = document.getElementById('addThumbModal');
-            if (modal) modal.style.display = 'flex';
-            const titleInput = document.getElementById('thumbTitleInput');
-            if (titleInput) titleInput.focus();
-        }
-
-        function closeAddThumbModal() {
-            const modal = document.getElementById('addThumbModal');
-            if (modal) modal.style.display = 'none';
+            return localCategoryItems;
         }
 
         function saveCategoryThumbnail() {
-            const titleEl = document.getElementById('thumbTitleInput');
-            const urlEl = document.getElementById('thumbUrlInput');
-            const title = titleEl ? titleEl.value.trim() : '';
-            const thumbnail = urlEl ? urlEl.value.trim() : '';
+            const titleInput = document.getElementById('thumbTitleInput');
+            const titleVal = titleInput ? titleInput.value.trim() : '';
+            const urlVal = document.getElementById('thumbUrlInput').value.trim();
 
-            if (!title && !thumbnail) return;
+            if (!urlVal) {
+                document.getElementById('thumbUrlInput').focus();
+                return;
+            }
 
-            const activeSubhead = getSelectedSubheadName();
+            const activeSubhead = getActiveSubheadOrThumbId();
+            const storageKey = getCurrentStorageKey();
+            let existing = [];
+            try {
+                const rawCat = localStorage.getItem(storageKey);
+                if (rawCat) {
+                    const parsed = JSON.parse(rawCat);
+                    if (Array.isArray(parsed)) existing = parsed;
+                }
+            } catch (e) {}
+
+            const createdAt = Date.now();
             const newItem = {
-                id: `item_${Date.now()}`,
-                title: title || thumbnail,
-                thumbnail: thumbnail,
-                createdAt: Date.now()
+                id: `${createdAt}_${Math.random().toString(36).slice(2, 8)}`,
+                "title": titleVal,
+                "thumbnail": urlVal,
+                createdAt
             };
+            existing.push(newItem);
+
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(existing));
+                if (activeSubhead) {
+                    const subKey = getSubheadStorageKey(activeSubhead);
+                    const rawSub = localStorage.getItem(subKey);
+                    const subList = rawSub ? JSON.parse(rawSub) : [];
+                    if (Array.isArray(subList)) {
+                        subList.push(newItem);
+                        localStorage.setItem(subKey, JSON.stringify(subList));
+                    }
+                }
+            } catch (e) {}
 
             appendItemToCategoryJson(newItem, activeSubhead);
 
-            if (titleEl) titleEl.value = '';
-            if (urlEl) urlEl.value = '';
+            currentPage = 1;
             closeAddThumbModal();
-            renderFrontPageThumbnails();
+            renderPortalStreams();
         }
 
         function openSearchModal() {
-            const modal = document.getElementById('searchModal');
-            if (modal) modal.style.display = 'flex';
-            const input = document.getElementById('searchInput');
-            if (input) {
-                input.value = currentSearchQuery;
-                input.focus();
-                input.oninput = (e) => {
-                    currentSearchQuery = e.target.value || '';
-                    currentPage = 1;
-                    renderFrontPageThumbnails();
-                };
-            }
+            document.getElementById('searchModal').style.display = 'flex';
+            const searchInput = document.getElementById('searchInput');
+            searchInput.value = currentSearchQuery;
+            searchInput.focus();
         }
 
         function closeSearchModal() {
-            const modal = document.getElementById('searchModal');
-            if (modal) modal.style.display = 'none';
+            document.getElementById('searchModal').style.display = 'none';
         }
 
         function clearSearchFilter() {
             currentSearchQuery = '';
-            const input = document.getElementById('searchInput');
-            if (input) input.value = '';
+            document.getElementById('searchInput').value = '';
             currentPage = 1;
-            renderFrontPageThumbnails();
+            renderPortalStreams();
             closeSearchModal();
         }
 
+        function autoAdjustCardForLogo(card, img) {
+            if (!card || !img || !img.naturalWidth || !img.naturalHeight) return;
+
+            const natW = img.naturalWidth;
+            const natH = img.naturalHeight;
+            const ratio = natW / natH;
+
+            card.dataset.resWidth = String(natW);
+            card.dataset.resHeight = String(natH);
+            card.dataset.resRatio = ratio.toFixed(4);
+
+            if (ratio < 0.85) {
+                card.className = 'mondrian-card portrait';
+            } else if (ratio > 1.25) {
+                card.className = 'mondrian-card landscape';
+            } else {
+                card.className = 'mondrian-card square';
+            }
+
+            const grid = card.parentElement || document.getElementById('streamsGrid');
+            const availableWidth = (grid && grid.clientWidth)
+                ? grid.clientWidth
+                : (card.clientWidth || card.getBoundingClientRect().width || window.innerWidth);
+
+            const targetWidth = Math.max(1, Math.min(natW, availableWidth));
+            const exactScaledHeight = Math.max(36, Math.round(targetWidth * (natH / natW)));
+
+            card.style.setProperty('width', `${targetWidth}px`, 'important');
+            card.style.setProperty('max-width', '100%', 'important');
+            card.style.setProperty('aspect-ratio', `${natW} / ${natH}`, 'important');
+            card.style.setProperty('height', `${exactScaledHeight}px`, 'important');
+            card.style.setProperty('margin-left', 'auto', 'important');
+            card.style.setProperty('margin-right', 'auto', 'important');
+
+            img.style.setProperty('width', `${targetWidth}px`, 'important');
+            img.style.setProperty('height', `${exactScaledHeight}px`, 'important');
+        }
+
+        function runAutomatedThumbnailHeightSync() {
+            document.querySelectorAll('#streamsGrid .mondrian-card').forEach((card) => {
+                const img = card.querySelector('.lazy-thumb');
+                if (img && img.complete && img.naturalWidth && img.naturalHeight) {
+                    autoAdjustCardForLogo(card, img);
+                }
+            });
+        }
+
+        const categoryCardResizeObserver = typeof ResizeObserver === 'function'
+            ? new ResizeObserver(() => {
+                runAutomatedThumbnailHeightSync();
+            })
+            : null;
+
         document.addEventListener('DOMContentLoaded', async () => {
+            if (typeof StorageDB !== 'undefined' && typeof StorageDB.initDB === 'function') {
+                await StorageDB.initDB();
+            }
+
             await loadCategoryJsonFromFile();
-            renderFrontPageThumbnails();
+
+            const activeThumbId = getActiveDedicatedThumbnailId();
+            if (activeThumbId) {
+                document.title = `Video Portal - ${decodeURIComponent(activeThumbId)}`;
+            }
+
+            const searchInput = document.getElementById('searchInput');
+            if (searchInput) {
+                searchInput.addEventListener('input', (e) => {
+                    currentSearchQuery = e.target.value.trim().toLowerCase();
+                    currentPage = 1;
+                    renderPortalStreams();
+                });
+            }
+
+            const thumbTitleInput = document.getElementById('thumbTitleInput');
+            const thumbUrlInput = document.getElementById('thumbUrlInput');
+            if (thumbTitleInput) {
+                thumbTitleInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (thumbUrlInput) thumbUrlInput.focus();
+                    }
+                });
+            }
+            if (thumbUrlInput) {
+                thumbUrlInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        saveCategoryThumbnail();
+                    }
+                });
+            }
+
+            renderPortalStreams();
         });
+
+        window.addEventListener('resize', runAutomatedThumbnailHeightSync, { passive: true });
+        window.addEventListener('orientationchange', runAutomatedThumbnailHeightSync, { passive: true });
+
+        function renderPortalStreams() {
+            let allStreams = getCategoryItems();
+
+            const grid = document.getElementById('streamsGrid');
+            const paginationBar = document.getElementById('paginationBar');
+
+            if (categoryCardResizeObserver) {
+                categoryCardResizeObserver.disconnect();
+            }
+            
+            if (!Array.isArray(allStreams) || allStreams.length === 0) {
+                grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No thumbnails found. Click "+" to add a thumbnail URL!</div>`;
+                paginationBar.innerHTML = '';
+                return;
+            }
+
+            allStreams = allStreams.slice().reverse();
+
+            const filteredStreams = allStreams.filter(stream => {
+                if (!currentSearchQuery) return true;
+                const titleMatch = stream.title && stream.title.toLowerCase().includes(currentSearchQuery);
+                const thumbMatch = stream.thumbnail && stream.thumbnail.toLowerCase().includes(currentSearchQuery);
+                return Boolean(titleMatch || thumbMatch);
+            });
+
+            if (filteredStreams.length === 0) {
+                grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No matching thumbnails found for "${currentSearchQuery}".</div>`;
+                paginationBar.innerHTML = '';
+                return;
+            }
+
+            const totalPages = Math.ceil(filteredStreams.length / pageSize);
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+
+            const startIndex = (currentPage - 1) * pageSize;
+            const endIndex = startIndex + pageSize;
+            const paginatedItems = filteredStreams.slice(startIndex, endIndex);
+
+            grid.innerHTML = '';
+            
+            paginatedItems.forEach((stream, idx) => {
+                const card = document.createElement('div');
+                card.className = `mondrian-card portrait`;
+                card.onclick = () => openDedicatedThumbnailPage(stream, startIndex + idx);
+
+                let logoHtml = '';
+
+                card.innerHTML = `
+                    <div class="mondrian-thumb">
+                        ${logoHtml}
+                        ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title || ''}" class="lazy-thumb" srcset="" sizes="100vw">` : '<div style="color:#888;font-size:0.80rem;">No Thumbnail</div>'}
+                    </div>`;
+            
+                grid.appendChild(card);
+
+                if (categoryCardResizeObserver) {
+                    categoryCardResizeObserver.observe(card);
+                }
+
+                if (stream.thumbnail) {
+                    const img = card.querySelector('.lazy-thumb');
+                    if (img) {
+                        const updateRatio = () => {
+                            autoAdjustCardForLogo(card, img);
+                        };
+                        
+                        if (img.complete) {
+                            updateRatio();
+                        } else {
+                            img.onload = updateRatio;
+                        }
+                    }
+                }
+            });
+
+            runAutomatedThumbnailHeightSync();
+
+            paginationBar.innerHTML = '';
+            if (totalPages > 1) {
+                const prevBtn = document.createElement('button');
+                prevBtn.className = 'page-btn';
+                prevBtn.textContent = '← Prev';
+                prevBtn.disabled = currentPage === 1;
+                prevBtn.onclick = () => {
+                    if (currentPage > 1) {
+                        currentPage--;
+                        renderPortalStreams();
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                };
+                paginationBar.appendChild(prevBtn);
+
+                const pageInfo = document.createElement('span');
+                pageInfo.className = 'page-info';
+                pageInfo.textContent = `Page ${currentPage} of ${totalPages}`;
+                paginationBar.appendChild(pageInfo);
+
+                const nextBtn = document.createElement('button');
+                nextBtn.className = 'page-btn';
+                nextBtn.textContent = 'Next →';
+                nextBtn.disabled = currentPage === totalPages;
+                nextBtn.onclick = () => {
+                    if (currentPage < totalPages) {
+                        currentPage++;
+                        renderPortalStreams();
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                };
+                paginationBar.appendChild(nextBtn);
+            }
+        }
     </script>
 </body>
 </html>
