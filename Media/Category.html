@@ -451,41 +451,6 @@
             return '';
         }
 
-        function hasSubheadThumbnailInCurrentView(activeSubhead) {
-            if (!activeSubhead) return false;
-            const jsonSubItems = getJsonSubheadItems(activeSubhead);
-            if (jsonSubItems.some(sub => sub && sub.thumbnail && String(sub.thumbnail).trim() !== '')) {
-                return true;
-            }
-            try {
-                const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
-                if (rawSub) {
-                    const parsedSub = JSON.parse(rawSub);
-                    if (Array.isArray(parsedSub) && parsedSub.some(sub => sub && sub.thumbnail && String(sub.thumbnail).trim() !== '')) {
-                        return true;
-                    }
-                }
-            } catch (e) {}
-            return false;
-        }
-
-        function hasThumbnailInCurrentView(activeSubhead) {
-            if (!activeSubhead) return false;
-            const currentJson = loadCachedCategoryJson();
-            const lowerSubhead = String(activeSubhead).toLowerCase();
-            const parentEntry = currentJson.studio.find((entry, idx) =>
-                (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
-                (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
-                String(entry && entry.createdAt) === String(activeSubhead) ||
-                String(idx) === String(activeSubhead)
-            );
-            if (parentEntry && parentEntry.thumbnail && String(parentEntry.thumbnail).trim() !== '') {
-                return true;
-            }
-            const items = getCategoryItems();
-            return Array.isArray(items) && items.some(item => item && item.thumbnail && String(item.thumbnail).trim() !== '');
-        }
-
         function getSubheadStorageKey(subheadName) {
             return `${SUBHEAD_STORAGE_PREFIX}${encodeURIComponent(String(subheadName || ''))}`;
         }
@@ -669,11 +634,24 @@
             }));
         }
 
-        function getFrontPageThumbnails() {
-            const jsonItems = getJsonFrontPageItems();
-            if (jsonItems.length > 0) {
-                return jsonItems;
+        function getCategoryItems() {
+            const activeSubhead = getSelectedSubheadName();
+            if (activeSubhead) {
+                const subItems = getJsonSubheadItems(activeSubhead);
+                if (subItems.length > 0) return subItems;
+                try {
+                    const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
+                    if (rawSub) {
+                        const parsedSub = JSON.parse(rawSub);
+                        if (Array.isArray(parsedSub)) return parsedSub;
+                    }
+                } catch (e) {}
+                return [];
             }
+
+            const frontItems = getJsonFrontPageItems();
+            if (frontItems.length > 0) return frontItems;
+
             try {
                 const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
                 if (raw) {
@@ -727,17 +705,16 @@
             if (!grid) return;
 
             const activeSubhead = getSelectedSubheadName();
+            const featuredSquares = document.getElementById('featuredSquares');
             if (activeSubhead) {
                 renderSubheadVaultFeatures();
                 grid.innerHTML = '';
                 renderPagination(0);
                 return;
             }
-
-            const featuredSquares = document.getElementById('featuredSquares');
             if (featuredSquares) featuredSquares.style.display = 'none';
 
-            const allItems = getFrontPageThumbnails();
+            const allItems = getCategoryItems();
             const q = (currentSearchQuery || '').trim().toLowerCase();
             const filtered = q
                 ? allItems.filter(item => item && String(item.title || '').toLowerCase().includes(q))
