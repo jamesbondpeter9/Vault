@@ -451,6 +451,24 @@
             return '';
         }
 
+        function hasSubheadThumbnailInCurrentView(activeSubhead) {
+            if (!activeSubhead) return false;
+            const jsonSubItems = getJsonSubheadItems(activeSubhead);
+            if (jsonSubItems.some(sub => sub && sub.thumbnail && String(sub.thumbnail).trim() !== '')) {
+                return true;
+            }
+            try {
+                const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
+                if (rawSub) {
+                    const parsedSub = JSON.parse(rawSub);
+                    if (Array.isArray(parsedSub) && parsedSub.some(sub => sub && sub.thumbnail && String(sub.thumbnail).trim() !== '')) {
+                        return true;
+                    }
+                }
+            } catch (e) {}
+            return false;
+        }
+
         function hasThumbnailInCurrentView(activeSubhead) {
             if (!activeSubhead) return false;
             const currentJson = loadCachedCategoryJson();
@@ -680,7 +698,7 @@
                 return;
             }
 
-            if (hasThumbnailInCurrentView(activeSubhead)) {
+            if (hasThumbnailInCurrentView(activeSubhead) && !hasSubheadThumbnailInCurrentView(activeSubhead)) {
                 featuredSquares.style.display = 'none';
                 document.title = `${activeSubhead} - Category Vault`;
                 return;
