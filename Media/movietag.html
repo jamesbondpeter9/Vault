@@ -202,11 +202,11 @@
                 [rawTag, displayTagName].filter(Boolean).map(v => v.toLowerCase())
             );
 
-            // Collect tagged streams directly from Media/videos.json (with ./videos.json fallback)
+            // Collect tagged streams directly from Media/videos.json (via ./videos.json inside Media/)
             let mediaJsonStreams = [];
             try {
-                const mediaRes = await fetch('Media/videos.json');
-                const targetRes = mediaRes.ok ? mediaRes : await fetch('./videos.json');
+                const mediaRes = await fetch('./videos.json');
+                const targetRes = mediaRes.ok ? mediaRes : await fetch('../Media/videos.json');
                 if (targetRes && targetRes.ok) {
                     const mediaData = await targetRes.json();
                     mediaJsonStreams = Array.isArray(mediaData)
