@@ -698,10 +698,10 @@
                 return;
             }
 
+            const isNestedSubheadClick = String(activeSubhead).includes(' / ');
             const hasSubThumb = hasSubheadThumbnailInCurrentView(activeSubhead);
-            const hasAnyThumb = hasThumbnailInCurrentView(activeSubhead);
 
-            if (hasSubThumb || !hasAnyThumb) {
+            if (!isNestedSubheadClick && hasSubThumb) {
                 featuredSquares.style.display = 'none';
                 document.title = `${activeSubhead} - Category Vault`;
                 return;
