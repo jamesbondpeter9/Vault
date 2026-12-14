@@ -491,6 +491,9 @@
         let currentSearchQuery = '';
         const CATEGORY_STORAGE_KEY = 'video_portal_category_items';
         const DEDICATED_THUMB_STORAGE_PREFIX = 'video_portal_dedicated_thumb_';
+        const CATEGORY_JSON_PATH = './category.json';
+        const CATEGORY_JSON_CACHE_KEY = 'video_portal_category_json_cache';
+        let categoryJsonData = { studio: [] };
 
         function getActiveDedicatedThumbnailId() {
             const params = new URLSearchParams(window.location.search);
@@ -519,7 +522,170 @@
             return getStorageKeyForPath(getCurrentPathSegments());
         }
 
+        function normalizeCategoryJsonPayload(rawData) {
+            if (rawData && Array.isArray(rawData.studio)) {
+                return {
+                    studio: rawData.studio.map((entry, idx) => ({
+                        id: entry && entry.id ? String(entry.id) : `studio_${idx}`,
+                        title: entry && entry.title ? String(entry.title) : '',
+                        thumbnail: entry && entry.thumbnail ? String(entry.thumbnail) : '',
+                        createdAt: entry && entry.createdAt ? entry.createdAt : idx + 1,
+                        subhead: Array.isArray(entry && entry.subhead)
+                            ? entry.subhead.map((sub, subIdx) => ({
+                                id: sub && sub.id ? String(sub.id) : `subhead_${idx}_${subIdx}`,
+                                title: sub && sub.title ? String(sub.title) : '',
+                                thumbnail: sub && sub.thumbnail ? String(sub.thumbnail) : '',
+                                createdAt: sub && sub.createdAt ? sub.createdAt : subIdx + 1
+                            }))
+                            : []
+                    }))
+                };
+            }
+            return { studio: [] };
+        }
+
+        function loadCachedCategoryJson() {
+            try {
+                const cachedRaw = localStorage.getItem(CATEGORY_JSON_CACHE_KEY);
+                if (cachedRaw) {
+                    categoryJsonData = normalizeCategoryJsonPayload(JSON.parse(cachedRaw));
+                }
+            } catch (e) {}
+            return categoryJsonData;
+        }
+
+        function saveCachedCategoryJson(dataObj) {
+            categoryJsonData = normalizeCategoryJsonPayload(dataObj);
+            try {
+                localStorage.setItem(CATEGORY_JSON_CACHE_KEY, JSON.stringify(categoryJsonData));
+            } catch (e) {}
+            return categoryJsonData;
+        }
+
+        async function loadCategoryJsonFromFile() {
+            loadCachedCategoryJson();
+            try {
+                const response = await fetch(`${CATEGORY_JSON_PATH}?t=${Date.now()}`, { cache: 'no-store' });
+                if (response && response.ok) {
+                    const fileJson = await response.json();
+                    const normalizedFile = normalizeCategoryJsonPayload(fileJson);
+                    const hasFileItems = normalizedFile.studio.length > 0;
+                    const hasCachedItems = categoryJsonData.studio.length > 0;
+                    if (hasFileItems || !hasCachedItems) {
+                        saveCachedCategoryJson(normalizedFile);
+                    }
+                }
+            } catch (e) {}
+            return categoryJsonData;
+        }
+
+        function persistCategoryJsonToFile(dataObj) {
+            const normalized = saveCachedCategoryJson(dataObj);
+            const jsonText = JSON.stringify(normalized, null, 2);
+
+            if (typeof GitHubSync !== 'undefined' && typeof GitHubSync.saveFile === 'function') {
+                Promise.resolve(GitHubSync.saveFile('Media/category.json', jsonText, 'Update Media/category.json thumbnail')).catch(() => {});
+            } else if (typeof GitHubSync !== 'undefined' && typeof GitHubSync.updateFile === 'function') {
+                Promise.resolve(GitHubSync.updateFile('Media/category.json', jsonText, 'Update Media/category.json thumbnail')).catch(() => {});
+            }
+
+            if (typeof window.saveCategoryJsonFile === 'function') {
+                Promise.resolve(window.saveCategoryJsonFile(normalized)).catch(() => {});
+            }
+
+            try {
+                fetch(CATEGORY_JSON_PATH, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: jsonText
+                }).catch(() => {});
+            } catch (e) {}
+
+            return normalized;
+        }
+
+        function appendItemToCategoryJson(newItem, pathSegments) {
+            const currentJson = loadCachedCategoryJson();
+            const safePath = Array.isArray(pathSegments) ? pathSegments : [];
+
+            if (safePath.length === 0) {
+                currentJson.studio.push({
+                    id: newItem.id,
+                    title: newItem.title || '',
+                    thumbnail: newItem.thumbnail || '',
+                    createdAt: newItem.createdAt,
+                    subhead: []
+                });
+            } else {
+                const parentSegment = safePath[0];
+                const parentIndex = currentJson.studio.findIndex((entry, idx) =>
+                    String(entry.id) === parentSegment ||
+                    String(entry.createdAt) === parentSegment ||
+                    String(entry.thumbnail) === parentSegment ||
+                    String(idx) === parentSegment
+                );
+
+                if (parentIndex !== -1) {
+                    if (!Array.isArray(currentJson.studio[parentIndex].subhead)) {
+                        currentJson.studio[parentIndex].subhead = [];
+                    }
+                    currentJson.studio[parentIndex].subhead.push({
+                        id: newItem.id,
+                        title: newItem.title || '',
+                        thumbnail: newItem.thumbnail || '',
+                        createdAt: newItem.createdAt
+                    });
+                } else {
+                    currentJson.studio.push({
+                        id: newItem.id,
+                        title: newItem.title || '',
+                        thumbnail: newItem.thumbnail || '',
+                        createdAt: newItem.createdAt,
+                        subhead: []
+                    });
+                }
+            }
+
+            return persistCategoryJsonToFile(currentJson);
+        }
+
+        function getJsonItemsForPath(pathSegments) {
+            const currentJson = loadCachedCategoryJson();
+            const safePath = Array.isArray(pathSegments) ? pathSegments : [];
+
+            if (safePath.length === 0) {
+                return currentJson.studio.map((entry, idx) => ({
+                    id: entry.id || `studio_${idx}`,
+                    title: entry.title || '',
+                    thumbnail: entry.thumbnail || '',
+                    createdAt: entry.createdAt || idx + 1
+                }));
+            }
+
+            const parentSegment = safePath[0];
+            const parentEntry = currentJson.studio.find((entry, idx) =>
+                String(entry.id) === parentSegment ||
+                String(entry.createdAt) === parentSegment ||
+                String(entry.thumbnail) === parentSegment ||
+                String(idx) === parentSegment
+            );
+
+            if (parentEntry && Array.isArray(parentEntry.subhead)) {
+                return parentEntry.subhead.map((sub, subIdx) => ({
+                    id: sub.id || `subhead_${subIdx}`,
+                    title: sub.title || '',
+                    thumbnail: sub.thumbnail || '',
+                    createdAt: sub.createdAt || subIdx + 1
+                }));
+            }
+
+            return [];
+        }
+
         function hasExistingThumbnailsAtPath(pathSegments) {
+            if (getJsonItemsForPath(pathSegments).length > 0) {
+                return true;
+            }
             try {
                 const raw = localStorage.getItem(getStorageKeyForPath(pathSegments));
                 if (!raw) return false;
@@ -607,6 +773,12 @@
         }
 
         function getCategoryItems() {
+            const pathSegments = getCurrentPathSegments();
+            const jsonItems = getJsonItemsForPath(pathSegments);
+            if (jsonItems.length > 0) {
+                return jsonItems;
+            }
+
             const storageKey = getCurrentStorageKey();
             let localCategoryItems = [];
             try {
@@ -630,6 +802,7 @@
                 return;
             }
 
+            const pathSegments = getCurrentPathSegments();
             const storageKey = getCurrentStorageKey();
             let existing = [];
             try {
@@ -641,16 +814,19 @@
             } catch (e) {}
 
             const createdAt = Date.now();
-            existing.push({
+            const newItem = {
                 id: `${createdAt}_${Math.random().toString(36).slice(2, 8)}`,
                 "title": titleVal,
                 "thumbnail": urlVal,
                 createdAt
-            });
+            };
+            existing.push(newItem);
 
             try {
                 localStorage.setItem(storageKey, JSON.stringify(existing));
             } catch (e) {}
+
+            appendItemToCategoryJson(newItem, pathSegments);
 
             currentPage = 1;
             closeAddThumbModal();
@@ -735,6 +911,7 @@
                 await StorageDB.initDB();
             }
 
+            await loadCategoryJsonFromFile();
             renderVaultSubheadFeatures();
 
             const searchInput = document.getElementById('searchInput');
