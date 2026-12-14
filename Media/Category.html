@@ -492,6 +492,7 @@
         const CATEGORY_STORAGE_KEY = 'video_portal_category_items';
         const DEDICATED_THUMB_STORAGE_PREFIX = 'video_portal_dedicated_thumb_';
         const CATEGORY_JSON_PATH = './category.json';
+        const MEDIA_CATEGORY_JSON_PATH = '/Media/category.json';
         const CATEGORY_JSON_CACHE_KEY = 'video_portal_category_json_cache';
         let categoryJsonData = { studio: [] };
 
@@ -572,20 +573,40 @@
             return categoryJsonData;
         }
 
+        function getMediaCategoryJsonCandidates() {
+            const candidates = [];
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const prefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                candidates.push(`${prefix}/category.json`);
+            }
+            candidates.push(MEDIA_CATEGORY_JSON_PATH);
+            candidates.push(CATEGORY_JSON_PATH);
+            return Array.from(new Set(candidates));
+        }
+
         async function loadCategoryJsonFromFile() {
             loadCachedCategoryJson();
-            try {
-                const response = await fetch(`${CATEGORY_JSON_PATH}?t=${Date.now()}`, { cache: 'no-store' });
-                if (response && response.ok) {
-                    const fileJson = await response.json();
-                    const normalizedFile = normalizeCategoryJsonPayload(fileJson);
-                    const hasFileItems = normalizedFile.studio.length > 0;
-                    const hasCachedItems = categoryJsonData.studio.length > 0;
-                    if (hasFileItems || !hasCachedItems) {
-                        saveCachedCategoryJson(normalizedFile);
+            const candidates = getMediaCategoryJsonCandidates();
+            for (const jsonUrl of candidates) {
+                try {
+                    const response = await fetch(`${jsonUrl}?t=${Date.now()}`, { cache: 'no-store' });
+                    if (response && response.ok) {
+                        const fileJson = await response.json();
+                        const normalizedFile = normalizeCategoryJsonPayload(fileJson);
+                        const hasFileItems = normalizedFile.studio.length > 0;
+                        const hasCachedItems = categoryJsonData.studio.length > 0;
+                        if (hasFileItems || !hasCachedItems) {
+                            saveCachedCategoryJson(normalizedFile);
+                        }
+                        if (hasFileItems) {
+                            break;
+                        }
                     }
-                }
-            } catch (e) {}
+                } catch (e) {}
+            }
             return categoryJsonData;
         }
 
@@ -604,7 +625,7 @@
             }
 
             try {
-                fetch(CATEGORY_JSON_PATH, {
+                fetch(MEDIA_CATEGORY_JSON_PATH, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: jsonText
