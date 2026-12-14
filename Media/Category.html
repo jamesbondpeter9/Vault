@@ -502,6 +502,16 @@
             if (window.location.hash && window.location.hash.startsWith('#thumb=')) {
                 return decodeURIComponent(window.location.hash.slice(7));
             }
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const marker = '/media/category/';
+            const markerIdx = lowerPath.indexOf(marker);
+            if (markerIdx !== -1) {
+                const rawSegment = pathname.slice(markerIdx + marker.length).replace(/^\/+|\/+$/g, '');
+                if (rawSegment && rawSegment.toLowerCase() !== 'category.html') {
+                    return decodeURIComponent(rawSegment).replace(/\//g, '__');
+                }
+            }
             return '';
         }
 
@@ -620,6 +630,7 @@
                 const parentSegment = safePath[0];
                 const parentIndex = currentJson.studio.findIndex((entry, idx) =>
                     String(entry.id) === parentSegment ||
+                    String(entry.title) === parentSegment ||
                     String(entry.createdAt) === parentSegment ||
                     String(entry.thumbnail) === parentSegment ||
                     String(idx) === parentSegment
@@ -665,6 +676,7 @@
             const parentSegment = safePath[0];
             const parentEntry = currentJson.studio.find((entry, idx) =>
                 String(entry.id) === parentSegment ||
+                String(entry.title) === parentSegment ||
                 String(entry.createdAt) === parentSegment ||
                 String(entry.thumbnail) === parentSegment ||
                 String(idx) === parentSegment
@@ -698,15 +710,24 @@
 
         function openDedicatedThumbnailPage(stream, index) {
             const currentPath = getCurrentPathSegments();
-            const thumbKey = String(stream.id || stream.createdAt || stream.thumbnail || index);
-            const subheadPath = [...currentPath, thumbKey];
+            const thumbTitleSegment = String(stream.title || stream.id || stream.createdAt || stream.thumbnail || index);
+            const subheadPath = [...currentPath, thumbTitleSegment];
             const subheadOfSubheadPath = [...subheadPath, 'subhead'];
 
             // If clicking a thumbnail opens a page that already has thumbnails, skip that first clicking thumbnail page and open after clicking subhead-of-subhead thumbnail
             const targetPath = hasExistingThumbnailsAtPath(subheadPath) ? subheadOfSubheadPath : subheadPath;
-            const encodedPath = encodeURIComponent(targetPath.join('__'));
+            const encodedTitleSegments = targetPath.map(seg => encodeURIComponent(String(seg))).join('/');
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
+                const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                window.location.href = `${origin}${baseMediaPrefix}/Category/${encodedTitleSegments}`;
+                return;
+            }
             const baseUrl = window.location.href.split('#')[0].split('?')[0];
-            window.location.href = `${baseUrl}?thumbId=${encodedPath}`;
+            window.location.href = `${baseUrl}?thumbId=${encodeURIComponent(targetPath.join('__'))}`;
         }
 
         function renderVaultSubheadFeatures() {
