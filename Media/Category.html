@@ -708,14 +708,7 @@
             }
         }
 
-        function openDedicatedThumbnailPage(stream, index) {
-            const currentPath = getCurrentPathSegments();
-            const thumbTitleSegment = String(stream.title || stream.id || stream.createdAt || stream.thumbnail || index);
-            const subheadPath = [...currentPath, thumbTitleSegment];
-            const subheadOfSubheadPath = [...subheadPath, 'subhead'];
-
-            // If clicking a thumbnail opens a page that already has thumbnails, skip that first clicking thumbnail page and open after clicking subhead-of-subhead thumbnail
-            const targetPath = hasExistingThumbnailsAtPath(subheadPath) ? subheadOfSubheadPath : subheadPath;
+        function navigateToCategoryPath(targetPath) {
             const encodedTitleSegments = targetPath.map(seg => encodeURIComponent(String(seg))).join('/');
             const pathname = window.location.pathname || '';
             const lowerPath = pathname.toLowerCase();
@@ -728,6 +721,17 @@
             }
             const baseUrl = window.location.href.split('#')[0].split('?')[0];
             window.location.href = `${baseUrl}?thumbId=${encodeURIComponent(targetPath.join('__'))}`;
+        }
+
+        function openDedicatedThumbnailPage(stream, index) {
+            const currentPath = getCurrentPathSegments();
+            const thumbTitleSegment = String(stream.title || stream.id || stream.createdAt || stream.thumbnail || index);
+            const subheadPath = [...currentPath, thumbTitleSegment];
+            const subheadOfSubheadPath = [...subheadPath, 'subhead'];
+
+            // If clicking a thumbnail opens a page that already has thumbnails, open after clicking subhead thumbnail
+            const targetPath = hasExistingThumbnailsAtPath(subheadPath) ? subheadOfSubheadPath : subheadPath;
+            navigateToCategoryPath(targetPath);
         }
 
         function renderVaultSubheadFeatures() {
@@ -743,10 +747,18 @@
             const subheadItems = getCategoryItems();
             const hasStoredThumbnails = Array.isArray(subheadItems) && subheadItems.length > 0;
 
-            // Show the two cards only when the clicked thumbnail page does not store any thumbnails;
-            // if it already stores thumbnails, do not show the first clicking thumbnail page
+            // Show category vault feature cards when opening a clicked thumbnail;
+            // if the clicked thumbnail already has thumbnails, skip straight to subhead thumbnail view
             if (hasStoredThumbnails) {
                 featuredSquares.style.display = 'none';
+                const lastSegment = pathSegments[pathSegments.length - 1];
+                if (lastSegment !== 'subhead') {
+                    const subheadTargetPath = [...pathSegments, 'subhead'];
+                    if (hasExistingThumbnailsAtPath(subheadTargetPath)) {
+                        navigateToCategoryPath(subheadTargetPath);
+                        return;
+                    }
+                }
                 return;
             }
 
