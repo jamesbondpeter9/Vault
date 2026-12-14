@@ -366,10 +366,10 @@
 
         <!-- Subhead Vault Featured Squares (shown when opening a thumbnail's subhead webpage) -->
         <div class="featured-squares-grid" id="featuredSquares" style="display:none;">
-            <!-- Left Square (Movies - connected to Media/movietag.html) -->
+            <!-- Left Square (Albums - connected to Image/albums.html) -->
             <div class="featured-square-card">
                 <div id="featThumb1" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
-                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Movies</a>
+                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Albums</a>
                 </div>
             </div>
             <!-- Right Square (Videos - connected to Media/videotag.html) -->
@@ -497,14 +497,12 @@
                         id: entry && entry.id ? String(entry.id) : `studio_${idx}`,
                         title: entry && entry.title ? String(entry.title) : '',
                         thumbnail: entry && entry.thumbnail ? String(entry.thumbnail) : '',
-                        movieTag: entry && (entry.movieTag || entry.movie_tag || entry.movie) ? String(entry.movieTag || entry.movie_tag || entry.movie) : '',
                         createdAt: entry && entry.createdAt ? entry.createdAt : idx + 1,
                         subhead: Array.isArray(entry && entry.subhead)
                             ? entry.subhead.map((sub, subIdx) => ({
                                 id: sub && sub.id ? String(sub.id) : `subhead_${idx}_${subIdx}`,
                                 title: sub && sub.title ? String(sub.title) : '',
                                 thumbnail: sub && sub.thumbnail ? String(sub.thumbnail) : '',
-                                movieTag: sub && (sub.movieTag || sub.movie_tag || sub.movie) ? String(sub.movieTag || sub.movie_tag || sub.movie) : '',
                                 createdAt: sub && sub.createdAt ? sub.createdAt : subIdx + 1
                             }))
                             : []
@@ -567,10 +565,6 @@
                 } catch (e) {}
             }
             return categoryJsonData;
-        }
-
-        async function collectDataFromMediaCategoryJson() {
-            return await loadCategoryJsonFromFile();
         }
 
         function persistCategoryJsonToFile(dataObj) {
@@ -659,7 +653,6 @@
                     id: sub.id || `subhead_${subIdx}`,
                     title: sub.title || '',
                     thumbnail: sub.thumbnail || '',
-                    movieTag: sub.movieTag || '',
                     createdAt: sub.createdAt || subIdx + 1
                 }));
             }
@@ -672,70 +665,23 @@
                 id: entry.id || `studio_${idx}`,
                 title: entry.title || '',
                 thumbnail: entry.thumbnail || '',
-                movieTag: entry.movieTag || '',
                 createdAt: entry.createdAt || idx + 1
             }));
         }
 
-        function getCategoryItems() {
-            const activeSubhead = getSelectedSubheadName();
-            if (activeSubhead) {
-                const subItems = getJsonSubheadItems(activeSubhead);
-                let localSubItems = [];
-                try {
-                    const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
-                    if (rawSub) {
-                        const parsedSub = JSON.parse(rawSub);
-                        if (Array.isArray(parsedSub)) localSubItems = parsedSub;
-                    }
-                } catch (e) {}
-                return subItems.length > 0 ? subItems : localSubItems;
+        function getFrontPageThumbnails() {
+            const jsonItems = getJsonFrontPageItems();
+            if (jsonItems.length > 0) {
+                return jsonItems;
             }
-
-            const frontItems = getJsonFrontPageItems();
-            let localItems = [];
             try {
-                const rawItems = localStorage.getItem(CATEGORY_STORAGE_KEY);
-                if (rawItems) {
-                    const parsed = JSON.parse(rawItems);
-                    if (Array.isArray(parsed)) localItems = parsed;
+                const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) return parsed;
                 }
             } catch (e) {}
-            return frontItems.length > 0 ? frontItems : localItems;
-        }
-
-        function getMovieTagUrlFromActiveSubhead(activeSubhead) {
-            const segments = String(activeSubhead || '').split('/').map(s => s.trim()).filter(Boolean);
-            const thumbName = segments.length > 0 ? segments[segments.length - 1] : String(activeSubhead || '').trim();
-            const currentJson = loadCachedCategoryJson();
-            const lowerThumb = thumbName.toLowerCase();
-
-            let movieTagValue = thumbName;
-            for (const entry of currentJson.studio) {
-                if (!entry) continue;
-                const entryTitle = entry.title ? String(entry.title).trim() : '';
-                if (entryTitle && entryTitle.toLowerCase() === lowerThumb) {
-                    movieTagValue = entry.movieTag || entry.movie_tag || entry.movie || entryTitle;
-                    break;
-                }
-                if (Array.isArray(entry.subhead)) {
-                    const matchedSub = entry.subhead.find(sub => sub && sub.title && String(sub.title).trim().toLowerCase() === lowerThumb);
-                    if (matchedSub) {
-                        movieTagValue = matchedSub.movieTag || matchedSub.movie_tag || matchedSub.movie || String(matchedSub.title).trim();
-                        break;
-                    }
-                }
-            }
-
-            const pathname = window.location.pathname || '';
-            const lowerPath = pathname.toLowerCase();
-            const mediaIdx = lowerPath.indexOf('/media/');
-            if (mediaIdx !== -1) {
-                const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
-                const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
-                return `${origin}${baseMediaPrefix}/movietag.html?name=${encodeURIComponent(movieTagValue)}&movie=${encodeURIComponent(movieTagValue)}`;
-            }
-            return `movietag.html?name=${encodeURIComponent(movieTagValue)}&movie=${encodeURIComponent(movieTagValue)}`;
+            return [];
         }
 
         function openDedicatedThumbnailPage(stream, index) {
@@ -756,38 +702,6 @@
             window.location.href = `${baseUrl}?subhead=${encodeURIComponent(targetSubhead)}`;
         }
 
-        function renderSubheadVaultFeatures() {
-            const featuredSquares = document.getElementById('featuredSquares');
-            if (!featuredSquares) return;
-
-            const activeSubhead = getSelectedSubheadName();
-            if (!activeSubhead) {
-                featuredSquares.style.display = 'none';
-                return;
-            }
-
-            featuredSquares.style.display = 'grid';
-
-            const movieTagUrl = getMovieTagUrlFromActiveSubhead(activeSubhead);
-            const albumsLink = document.getElementById('albumsTagLink');
-            if (albumsLink) {
-                albumsLink.href = movieTagUrl;
-                albumsLink.onclick = (e) => {
-                    e.preventDefault();
-                    window.location.href = getMovieTagUrlFromActiveSubhead(activeSubhead);
-                };
-            }
-
-            const featThumb1 = document.getElementById('featThumb1');
-            if (featThumb1) {
-                featThumb1.style.cursor = 'pointer';
-                featThumb1.onclick = (e) => {
-                    if (e.target && e.target.closest('a')) return;
-                    window.location.href = getMovieTagUrlFromActiveSubhead(activeSubhead);
-                };
-            }
-        }
-
         function renderPagination(totalItems) {
             const bar = document.getElementById('paginationBar');
             if (!bar) return;
@@ -805,14 +719,25 @@
 
         function changePage(nextPage) {
             currentPage = Math.max(1, nextPage);
-            renderGrid();
+            renderFrontPageThumbnails();
         }
 
-        function renderGrid() {
+        function renderFrontPageThumbnails() {
             const grid = document.getElementById('streamsGrid');
             if (!grid) return;
 
-            const allItems = getCategoryItems();
+            const activeSubhead = getSelectedSubheadName();
+            if (activeSubhead) {
+                renderSubheadVaultFeatures();
+                grid.innerHTML = '';
+                renderPagination(0);
+                return;
+            }
+
+            const featuredSquares = document.getElementById('featuredSquares');
+            if (featuredSquares) featuredSquares.style.display = 'none';
+
+            const allItems = getFrontPageThumbnails();
             const q = (currentSearchQuery || '').trim().toLowerCase();
             const filtered = q
                 ? allItems.filter(item => item && String(item.title || '').toLowerCase().includes(q))
@@ -826,23 +751,23 @@
 
             grid.innerHTML = '';
             if (pageItems.length === 0) {
-                grid.innerHTML = `<div style="color: var(--text-muted, #ccc); padding: 40px; text-align: center; width: 100%;">No thumbnails found.</div>`;
+                grid.innerHTML = `<div style="color: var(--text-muted, #ccc); padding: 40px; text-align: center; width: 100%;">No category thumbnails found.</div>`;
                 renderPagination(filtered.length);
                 return;
             }
 
-            pageItems.forEach((item, idx) => {
+            pageItems.forEach((stream, idx) => {
                 const card = document.createElement('div');
                 card.className = 'mondrian-card landscape';
-                card.onclick = () => openDedicatedThumbnailPage(item, startIdx + idx);
+                card.onclick = () => openDedicatedThumbnailPage(stream, startIdx + idx);
 
                 const thumbDiv = document.createElement('div');
                 thumbDiv.className = 'mondrian-thumb';
 
-                if (item && item.thumbnail) {
+                if (stream && stream.thumbnail) {
                     const img = document.createElement('img');
-                    img.src = item.thumbnail;
-                    img.alt = item.title || '';
+                    img.src = stream.thumbnail;
+                    img.alt = stream.title || '';
                     img.className = 'lazy-thumb';
                     img.onload = () => {
                         if (!img.naturalHeight) return;
@@ -859,7 +784,7 @@
                 } else {
                     const label = document.createElement('span');
                     label.style.cssText = 'color:#fff;font-weight:700;font-size:1rem;padding:12px;text-align:center;';
-                    label.textContent = (item && item.title) || 'Category';
+                    label.textContent = (stream && stream.title) || 'Category';
                     thumbDiv.appendChild(label);
                 }
 
@@ -870,22 +795,39 @@
             renderPagination(filtered.length);
         }
 
+        function renderSubheadVaultFeatures() {
+            const featuredSquares = document.getElementById('featuredSquares');
+            if (!featuredSquares) return;
+
+            const activeSubhead = getSelectedSubheadName();
+            if (!activeSubhead) {
+                featuredSquares.style.display = 'none';
+                return;
+            }
+
+            featuredSquares.style.display = 'grid';
+
+            const albumsLink = document.getElementById('albumsTagLink');
+            if (albumsLink) {
+                albumsLink.href = `../Image/albums.html?album=${encodeURIComponent(activeSubhead)}`;
+            }
+
+            const videoLink = document.getElementById('videoTagLink');
+            if (videoLink) {
+                videoLink.href = `videotag.html?tag=${encodeURIComponent(activeSubhead)}`;
+            }
+        }
+
         function openAddThumbModal() {
             const modal = document.getElementById('addThumbModal');
-            if (modal) {
-                modal.style.display = 'flex';
-            }
+            if (modal) modal.style.display = 'flex';
             const titleInput = document.getElementById('thumbTitleInput');
-            if (titleInput) {
-                titleInput.focus();
-            }
+            if (titleInput) titleInput.focus();
         }
 
         function closeAddThumbModal() {
             const modal = document.getElementById('addThumbModal');
-            if (modal) {
-                modal.style.display = 'none';
-            }
+            if (modal) modal.style.display = 'none';
         }
 
         function saveCategoryThumbnail() {
@@ -909,7 +851,7 @@
             if (titleEl) titleEl.value = '';
             if (urlEl) urlEl.value = '';
             closeAddThumbModal();
-            renderGrid();
+            renderFrontPageThumbnails();
         }
 
         function openSearchModal() {
@@ -922,7 +864,7 @@
                 input.oninput = (e) => {
                     currentSearchQuery = e.target.value || '';
                     currentPage = 1;
-                    renderGrid();
+                    renderFrontPageThumbnails();
                 };
             }
         }
@@ -937,14 +879,13 @@
             const input = document.getElementById('searchInput');
             if (input) input.value = '';
             currentPage = 1;
-            renderGrid();
+            renderFrontPageThumbnails();
             closeSearchModal();
         }
 
         document.addEventListener('DOMContentLoaded', async () => {
-            await collectDataFromMediaCategoryJson();
-            renderSubheadVaultFeatures();
-            renderGrid();
+            await loadCategoryJsonFromFile();
+            renderFrontPageThumbnails();
         });
     </script>
 </body>
