@@ -698,7 +698,10 @@
                 return;
             }
 
-            if (hasThumbnailInCurrentView(activeSubhead) && !hasSubheadThumbnailInCurrentView(activeSubhead)) {
+            const hasSubThumb = hasSubheadThumbnailInCurrentView(activeSubhead);
+            const hasAnyThumb = hasThumbnailInCurrentView(activeSubhead);
+
+            if (hasSubThumb || !hasAnyThumb) {
                 featuredSquares.style.display = 'none';
                 document.title = `${activeSubhead} - Category Vault`;
                 return;
