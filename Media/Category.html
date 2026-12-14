@@ -23,11 +23,8 @@
             margin-left: auto;
             margin-right: auto;
         }
-        @media(max-width: 900px) { .nav-bar-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media(max-width: 500px) {
             .nav-bar-compact {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: 2px;
                 margin-bottom: 20px;
                 max-width: 100% !important;
@@ -74,13 +71,6 @@
             padding-left: 2px;
             padding-right: 2px;
             box-sizing: border-box;
-        }
-        @media(max-width: 1400px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
-        @media(max-width: 900px) { 
-            .home-grid { 
-                grid-template-columns: minmax(0, 1fr); 
-                grid-auto-rows: auto;
-            } 
         }
         @media(max-width: 500px) { 
             /* One thumbnail per horizontal row on mobile with 0.5px left/right display edge gap */
@@ -140,28 +130,8 @@
         .mondrian-card.landscape { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 16 / 9; }
         .mondrian-card.square { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 1 / 1; }
 
-        @media(max-width: 900px) {
-            .mondrian-card.portrait,
-            .mondrian-card.landscape,
-            .mondrian-card.square {
-                grid-column: 1 / -1;
-                grid-row: auto;
-            }
-        }
-
         /* Mobile section */
         @media(max-width: 500px) {
-            .vault-grid {
-                display: flex !important;
-                flex-direction: column !important;
-                gap: 5px !important;
-                padding: 0 0.5px !important;
-                margin: 0 !important;
-                width: 100% !important;
-                max-width: 100% !important;
-                box-sizing: border-box !important;
-            }
-
             .mondrian-card {
                 grid-column: 1 / -1 !important;
                 grid-row: auto !important;
@@ -226,38 +196,6 @@
                 image-rendering: high-dpi;
             }
 
-            .mondrian-overlay {
-                display: none !important;
-            }
-
-            .mondrian-thumb button[title="Delete Photo"] {
-                display: none !important;
-            }
-
-            .mondrian-nav-box {
-                height: 52px !important;
-                font-size: 0.85rem !important;
-                border-radius: 12px !important;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: transparent;
-                color: #fff;
-                border: 1px solid var(--card-border);
-                text-decoration: none;
-                box-sizing: border-box;
-                font-family: 'Plus Jakarta Sans', sans-serif;
-                font-weight: 700;
-                transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-            }
-
-            .mondrian-nav-box:hover {
-                background: #fff;
-                color: #000;
-                border-color: #fff;
-                transform: translateY(-1px);
-            }
-
             .mobile-hide-nav {
                 display: block;
             }
@@ -288,11 +226,6 @@
             margin: 0 auto;
             display: block;
             border-radius: 12px;
-        }
-
-        .mondrian-overlay {
-            position: none;
-            display: none !important;
         }
 
         /* Pagination Controls Styling */
@@ -715,20 +648,6 @@
             return [];
         }
 
-        function hasExistingThumbnailsAtPath(pathSegments) {
-            if (getJsonItemsForPath(pathSegments).length > 0) {
-                return true;
-            }
-            try {
-                const raw = localStorage.getItem(getStorageKeyForPath(pathSegments));
-                if (!raw) return false;
-                const parsed = JSON.parse(raw);
-                return Array.isArray(parsed) && parsed.length > 0;
-            } catch (e) {
-                return false;
-            }
-        }
-
         function hasSubheadDataInMediaCategoryJson(thumbSegment, stream) {
             const currentJson = loadCachedCategoryJson();
             const candidates = [
@@ -805,8 +724,6 @@
             const subheadItems = getCategoryItems();
             const hasStoredThumbnails = Array.isArray(subheadItems) && subheadItems.length > 0;
 
-            // Show category vault feature cards when opening a clicked thumbnail with no subhead items in Media/category.json;
-            // if Media/category.json has subhead items, show the subhead page thumbnails instead
             if (hasStoredThumbnails) {
                 featuredSquares.style.display = 'none';
                 return;
@@ -1077,11 +994,8 @@
                 card.className = `mondrian-card portrait`;
                 card.onclick = () => openDedicatedThumbnailPage(stream, startIndex + idx);
 
-                let logoHtml = '';
-
                 card.innerHTML = `
                     <div class="mondrian-thumb">
-                        ${logoHtml}
                         ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title || ''}" class="lazy-thumb" srcset="" sizes="100vw">` : '<div style="color:#888;font-size:0.80rem;">No Thumbnail</div>'}
                     </div>`;
             
