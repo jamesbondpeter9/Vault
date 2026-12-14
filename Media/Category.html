@@ -490,6 +490,8 @@
         const pageSize = 20;
         let currentSearchQuery = '';
         let showTwoCardFeature = false;
+        let selectedThumbnailName = '';
+        let selectedSubheadTitleName = '';
         const CATEGORY_STORAGE_KEY = 'video_portal_category_items';
         const DEDICATED_THUMB_STORAGE_PREFIX = 'video_portal_dedicated_thumb_';
         const SUBHEAD_STORAGE_PREFIX = 'video_portal_category_subhead_';
@@ -736,32 +738,54 @@
             return [];
         }
 
-        function getTagForMovieTagLink(tagValue) {
-            const cleanTag = String(tagValue || '').trim();
-            if (!cleanTag) return 'movietag.html';
-            const encodedTag = encodeURIComponent(cleanTag);
-            return `movietag.html?tag=${encodedTag}`;
+        function resolveHeaderDisplayLabel(thumbName, subheadTitle) {
+            const cleanThumb = String(thumbName || '').trim();
+            const cleanSubheadTitle = String(subheadTitle || '').trim();
+            if (cleanThumb && cleanSubheadTitle) {
+                return `${cleanThumb} - ${cleanSubheadTitle}`;
+            }
+            return cleanThumb || cleanSubheadTitle || '';
         }
 
-        function getTagForVideoTagLink(tagValue) {
+        function getTagForMovieTagLink(tagValue, subheadTitleValue) {
             const cleanTag = String(tagValue || '').trim();
-            if (!cleanTag) return 'videotag.html';
-            const encodedTag = encodeURIComponent(cleanTag);
-            return `videotag.html?tag=${encodedTag}`;
+            const cleanSubheadTitle = String(subheadTitleValue || '').trim();
+            const headerLabel = resolveHeaderDisplayLabel(cleanTag, cleanSubheadTitle);
+            if (!cleanTag && !cleanSubheadTitle) return 'movietag.html';
+            const params = new URLSearchParams();
+            if (cleanTag) params.set('tag', cleanTag);
+            if (cleanSubheadTitle) params.set('subheadTitle', cleanSubheadTitle);
+            if (headerLabel) params.set('headerTitle', headerLabel);
+            return `movietag.html?${params.toString()}`;
         }
 
-        function updateTwoCardFeatureLinks(tagName) {
+        function getTagForVideoTagLink(tagValue, subheadTitleValue) {
+            const cleanTag = String(tagValue || '').trim();
+            const cleanSubheadTitle = String(subheadTitleValue || '').trim();
+            const headerLabel = resolveHeaderDisplayLabel(cleanTag, cleanSubheadTitle);
+            if (!cleanTag && !cleanSubheadTitle) return 'videotag.html';
+            const params = new URLSearchParams();
+            if (cleanTag) params.set('tag', cleanTag);
+            if (cleanSubheadTitle) params.set('subheadTitle', cleanSubheadTitle);
+            if (headerLabel) params.set('headerTitle', headerLabel);
+            return `videotag.html?${params.toString()}`;
+        }
+
+        function updateTwoCardFeatureLinks(tagName, subheadTitleName) {
             const featuredSquares = document.getElementById('featuredSquares');
             const grid = document.getElementById('streamsGrid');
             const paginationBar = document.getElementById('paginationBar');
             const videoTagLink = document.getElementById('videoTagLink');
             const albumsTagLink = document.getElementById('albumsTagLink');
 
+            const effectiveThumb = tagName !== undefined ? tagName : selectedThumbnailName;
+            const effectiveSubheadTitle = subheadTitleName !== undefined ? subheadTitleName : selectedSubheadTitleName;
+
             if (albumsTagLink) {
-                albumsTagLink.href = getTagForMovieTagLink(tagName);
+                albumsTagLink.href = getTagForMovieTagLink(effectiveThumb, effectiveSubheadTitle);
             }
             if (videoTagLink) {
-                videoTagLink.href = getTagForVideoTagLink(tagName);
+                videoTagLink.href = getTagForVideoTagLink(effectiveThumb, effectiveSubheadTitle);
             }
 
             if (featuredSquares) {
@@ -779,7 +803,8 @@
 
         function openDedicatedThumbnailPage(stream, index) {
             const activeSubhead = getActiveSubheadOrThumbId();
-            const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
+            const itemTitle = String((stream && stream.title) || '').trim();
+            const thumbIdentifier = String(itemTitle || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
             const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
 
             const lookupKeys = [targetSubhead, thumbIdentifier];
@@ -798,15 +823,19 @@
                     const baseUrl = window.location.href.split('#')[0].split('?')[0];
                     window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
                 } else {
+                    selectedThumbnailName = thumbIdentifier;
+                    selectedSubheadTitleName = '';
                     showTwoCardFeature = true;
-                    updateTwoCardFeatureLinks(thumbIdentifier);
+                    updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
                 }
                 return;
             }
 
-            // Already inside a subhead view: clicking a subhead thumbnail shows only the 2-card feature
+            const parentThumbName = activeSubhead.split(' / ')[0] || activeSubhead;
+            selectedThumbnailName = parentThumbName;
+            selectedSubheadTitleName = itemTitle;
             showTwoCardFeature = true;
-            updateTwoCardFeatureLinks(thumbIdentifier);
+            updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
         }
 
         function openAddThumbModal() {
@@ -991,12 +1020,17 @@
             const activeThumbId = getActiveDedicatedThumbnailId();
             if (activeThumbId) {
                 const decodedId = decodeURIComponent(activeThumbId);
-                document.title = `Video Portal - ${decodedId}`;
+                const parts = decodedId.split(' / ');
+                selectedThumbnailName = parts[0] || decodedId;
+                selectedSubheadTitleName = parts.length > 1 ? parts.slice(1).join(' / ') : '';
+                document.title = `Video Portal - ${resolveHeaderDisplayLabel(selectedThumbnailName, selectedSubheadTitleName)}`;
                 showTwoCardFeature = featureParam === '1';
-                updateTwoCardFeatureLinks(decodedId);
+                updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
             } else {
+                selectedThumbnailName = '';
+                selectedSubheadTitleName = '';
                 showTwoCardFeature = false;
-                updateTwoCardFeatureLinks('');
+                updateTwoCardFeatureLinks('', '');
             }
 
             const searchInput = document.getElementById('searchInput');
@@ -1046,7 +1080,7 @@
             if (!Array.isArray(allStreams) || allStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No thumbnails found. Click "+" to add a thumbnail URL!</div>`;
                 paginationBar.innerHTML = '';
-                updateTwoCardFeatureLinks(getActiveDedicatedThumbnailId());
+                updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
                 return;
             }
 
@@ -1062,7 +1096,7 @@
             if (filteredStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No matching thumbnails found for "${currentSearchQuery}".</div>`;
                 paginationBar.innerHTML = '';
-                updateTwoCardFeatureLinks(getActiveDedicatedThumbnailId());
+                updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
                 return;
             }
 
@@ -1112,7 +1146,7 @@
             });
 
             runAutomatedThumbnailHeightSync();
-            updateTwoCardFeatureLinks(getActiveDedicatedThumbnailId());
+            updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
 
             paginationBar.innerHTML = '';
             if (totalPages > 1) {
