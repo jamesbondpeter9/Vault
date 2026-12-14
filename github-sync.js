@@ -2,6 +2,67 @@ class GitHubSync {
     static debounceTimer = null;
     static _cachedToken = null;
 
+    static _resolveToken() {
+        let token = null;
+        if (typeof PortalConfig !== 'undefined' && typeof PortalConfig.getToken === 'function') {
+            token = PortalConfig.getToken();
+        }
+
+        if (!token) {
+            token = localStorage.getItem('github_token') || 
+                    localStorage.getItem('github_pat') || 
+                    localStorage.getItem('PAT') ||
+                    sessionStorage.getItem('github_token') || 
+                    sessionStorage.getItem('github_pat') ||
+                    GitHubSync._cachedToken;
+        }
+
+        if (token) {
+            GitHubSync._cachedToken = token;
+            try {
+                localStorage.setItem('github_token', token);
+                sessionStorage.setItem('github_token', token);
+            } catch (e) {
+                // Handles private browsing storage restrictions
+            }
+        }
+
+        return token;
+    }
+
+    static async saveFile(filePath, fileContent, commitMessage = null) {
+        if (typeof PortalConfig === 'undefined') {
+            console.warn('PortalConfig is not defined. Skipping file save.');
+            return false;
+        }
+
+        const token = this._resolveToken();
+        if (!token) {
+            console.warn('GitHub PAT token not found in localStorage. Please run setGitHubToken("your_token").');
+            return false;
+        }
+
+        const targetPath = filePath || 'Media/category.json';
+        const contentStr = typeof fileContent === 'string'
+            ? fileContent
+            : JSON.stringify(fileContent, null, 2);
+        const message = commitMessage || `Sync: Updated ${targetPath} via portal`;
+
+        return await this.pushToGitHub(
+            PortalConfig.owner,
+            PortalConfig.repo,
+            PortalConfig.branch,
+            token,
+            targetPath,
+            contentStr,
+            message
+        );
+    }
+
+    static async updateFile(filePath, fileContent, commitMessage = null) {
+        return await this.saveFile(filePath, fileContent, commitMessage);
+    }
+
     static async triggerAutoSync(immediate = false) {
         if (this.debounceTimer) {
             clearTimeout(this.debounceTimer);
@@ -27,30 +88,7 @@ class GitHubSync {
         }
 
         // Bulletproof multi-layer token retrieval supporting all keys and memory cache
-        let token = null;
-        if (typeof PortalConfig.getToken === 'function') {
-            token = PortalConfig.getToken();
-        }
-
-        if (!token) {
-            token = localStorage.getItem('github_token') || 
-                    localStorage.getItem('github_pat') || 
-                    localStorage.getItem('PAT') ||
-                    sessionStorage.getItem('github_token') || 
-                    sessionStorage.getItem('github_pat') ||
-                    GitHubSync._cachedToken;
-        }
-
-        // Self-healing persistence: mirror found token across layers
-        if (token) {
-            GitHubSync._cachedToken = token;
-            try {
-                localStorage.setItem('github_token', token);
-                sessionStorage.setItem('github_token', token);
-            } catch (e) {
-                // Handles private browsing storage restrictions
-            }
-        }
+        const token = this._resolveToken();
 
         if (!token) {
             console.warn('GitHub PAT token not found in localStorage. Please run setGitHubToken("your_token").');
@@ -68,10 +106,49 @@ class GitHubSync {
         let dbData = {};
 
         // ==========================================
+        // SECTION 0: CATEGORY SECTION (Media/category.json)
+        // ==========================================
+        if (
+            pathname.includes('/media/category.html') ||
+            pathname.endsWith('/category.html') ||
+            href.includes('/media/category.html') ||
+            href.includes('category.html')
+        ) {
+            jsonFilename = 'Media/category.json';
+            dbData = { studio: [] };
+            try {
+                const cachedRaw = localStorage.getItem('video_portal_category_json_cache');
+                if (cachedRaw) {
+                    const parsedCache = JSON.parse(cachedRaw);
+                    if (parsedCache && Array.isArray(parsedCache.studio)) {
+                        dbData = { studio: parsedCache.studio };
+                    }
+                }
+            } catch (e) {}
+
+            if ((!dbData.studio || dbData.studio.length === 0)) {
+                try {
+                    const rawItems = localStorage.getItem('video_portal_category_items');
+                    if (rawItems) {
+                        const parsedItems = JSON.parse(rawItems);
+                        if (Array.isArray(parsedItems)) {
+                            dbData.studio = parsedItems.map((item, idx) => ({
+                                id: item.id || `studio_${idx}`,
+                                title: item.title || '',
+                                thumbnail: item.thumbnail || '',
+                                createdAt: item.createdAt || idx + 1,
+                                subhead: Array.isArray(item.subhead) ? item.subhead : []
+                            }));
+                        }
+                    }
+                } catch (e) {}
+            }
+        }
+        // ==========================================
         // SECTION 1: MODEL SECTION (Model/)
         // Added explicit check for ModelStorageDB and model paths
         // ==========================================
-        if (
+        else if (
             pathname.includes('/model/') || 
             pathname.includes('models.html') || 
             pathname.includes('vault.html') || 
