@@ -451,6 +451,23 @@
             return '';
         }
 
+        function hasThumbnailInCurrentView(activeSubhead) {
+            if (!activeSubhead) return false;
+            const currentJson = loadCachedCategoryJson();
+            const lowerSubhead = String(activeSubhead).toLowerCase();
+            const parentEntry = currentJson.studio.find((entry, idx) =>
+                (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
+                (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
+                String(entry && entry.createdAt) === String(activeSubhead) ||
+                String(idx) === String(activeSubhead)
+            );
+            if (parentEntry && parentEntry.thumbnail && String(parentEntry.thumbnail).trim() !== '') {
+                return true;
+            }
+            const items = getCategoryItems();
+            return Array.isArray(items) && items.some(item => item && item.thumbnail && String(item.thumbnail).trim() !== '');
+        }
+
         function getSubheadStorageKey(subheadName) {
             return `${SUBHEAD_STORAGE_PREFIX}${encodeURIComponent(String(subheadName || ''))}`;
         }
@@ -660,6 +677,12 @@
             if (!activeSubhead) {
                 featuredSquares.style.display = 'none';
                 document.title = 'Video Portal - Category';
+                return;
+            }
+
+            if (hasThumbnailInCurrentView(activeSubhead)) {
+                featuredSquares.style.display = 'none';
+                document.title = `${activeSubhead} - Category Vault`;
                 return;
             }
 
