@@ -323,6 +323,10 @@
                             <div class="tags-container" id="studioTagsList">
                                 <span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No studios in category</span>
                             </div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">
+                                <div class="tag-pill" onclick="this.classList.toggle('selected')">Movie</div>
+                                <div class="tag-pill" onclick="this.classList.toggle('selected')">Video</div>
+                            </div>
                         </div>
 
                         <div class="tag-section-wrapper">
@@ -718,8 +722,7 @@
 
                             currentIndex++;
                             if (currentIndex < 10) {
-                                const nextTime = startOffset + (currentIndex * interval);
-                                captureNextFrame(nextTime);
+                                captureNextFrame(startOffset + interval * currentIndex);
                             }
                         };
 
@@ -727,115 +730,7 @@
                     };
                 }
             }
-
-            urlInput.addEventListener('input', () => {
-                updateThumbPreview();
-                generate10Thumbnails();
-            });
-            thumbInput.addEventListener('input', updateThumbPreview);
-
-            document.getElementById('streamForm').addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const title = document.getElementById('streamTitle').value.trim();
-                const url = document.getElementById('streamUrl').value.trim();
-                let thumbnail = document.getElementById('streamThumbnail').value.trim();
-
-                if (!title || !url) return;
-
-                // Unique title constraint check (prevent duplicate title names)
-                const streams = StorageDB.getStreams() || [];
-                const isDuplicate = streams.some(s => s.title && s.title.trim().toLowerCase() === title.toLowerCase());
-                if (isDuplicate) {
-                    alert('A stream with this title already exists. Please choose a unique stream title.');
-                    document.getElementById('streamTitle').focus();
-                    return;
-                }
-
-                if (!thumbnail && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
-                    let ytId = '';
-                    if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
-                    else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
-                    else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
-                    if (ytId) thumbnail = `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
-                }
-
-                const submitBtn = document.getElementById('saveStreamBtn');
-                submitBtn.disabled = true;
-                submitBtn.textContent = 'Syncing to GitHub...';
-                
-                streams.push({
-                    title,
-                    url,
-                    thumbnail: thumbnail || '',
-                    models: selectedModels,
-                    studios: selectedStudios,
-                    type: 'stream',
-                    createdAt: Date.now()
-                });
-
-                const syncSuccess = await StorageDB.saveStreams(streams, true);
-
-                if (syncSuccess) {
-                    window.location.href = '../index.html';
-                } else {
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Save Stream';
-                    alert('Stream saved locally, but GitHub sync failed! Please verify your token in localStorage.');
-                }
-            });
         });
-
-        function renderModelTags() {
-            let models = StorageDB.getModels() || [];
-            const container = document.getElementById('modelTagsList');
-
-            if (!models || models.length === 0) {
-                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No models in directory</span>`;
-                document.getElementById('modelAZBar').innerHTML = '';
-                return;
-            }
-
-            models.sort((a, b) => a.name.localeCompare(b.name));
-
-            buildAZBar('modelAZBar', models, modelLetterFilter, (selectedLetter) => {
-                modelLetterFilter = selectedLetter;
-                renderModelTags();
-            });
-
-            let filteredModels = models;
-            if (modelLetterFilter !== 'ALL') {
-                filteredModels = filteredModels.filter(m => m.name.trim().charAt(0).toUpperCase() === modelLetterFilter);
-            }
-            if (modelSearchQuery) {
-                filteredModels = filteredModels.filter(m => m.name && m.name.toLowerCase().includes(modelSearchQuery));
-            }
-
-            container.innerHTML = '';
-
-            if (filteredModels.length === 0) {
-                const emptyMsg = modelSearchQuery
-                    ? `No models matching '${modelSearchQuery}'`
-                    : `No models starting with '${modelLetterFilter}'`;
-                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
-                return;
-            }
-
-            filteredModels.forEach(model => {
-                const tag = document.createElement('div');
-                tag.className = `tag-pill ${selectedModels.includes(model.name) ? 'selected' : ''}`;
-                tag.textContent = model.name;
-
-                tag.onclick = () => {
-                    if (selectedModels.includes(model.name)) {
-                        selectedModels = selectedModels.filter(m => m !== model.name);
-                    } else {
-                        selectedModels.push(model.name);
-                    }
-                    renderModelTags();
-                };
-                container.appendChild(tag);
-            });
-        }
     </script>
 </body>
 </html>
