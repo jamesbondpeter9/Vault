@@ -125,7 +125,7 @@
             background: #000;
             display: block;
             box-sizing: border-box;
-            cursor: default;
+            cursor: pointer;
             will-change: transform, box-shadow;
             transform: translate3d(0,0,0);
             transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -291,21 +291,8 @@
         }
 
         .mondrian-overlay {
-            position: absolute;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            padding: 22px 10px 8px 10px;
-            background: transparent;
-            font-weight: 700;
-            font-size: 0.8rem;
-            color: #ffffff;
-            text-shadow: 0 2px 4px rgba(0,0,0,0.9);
-            z-index: 5;
-            box-sizing: border-box;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            position: none;
+            display: none !important;
         }
 
         /* Pagination Controls Styling */
@@ -423,10 +410,13 @@
         <div class="home-grid" id="streamsGrid"></div>
         <div class="pagination-bar" id="paginationBar"></div>
 
-        <!-- Add Thumbnail URL Modal Popup (Same style as Search Modal; title box removed) -->
+        <!-- Add Thumbnail URL Modal Popup -->
         <div id="addThumbModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); align-items:center; justify-content:center; z-index:100;">
             <div class="control-panel" style="width: 100%; max-width: 400px; position:relative; background:#111; border:1px solid var(--card-border, #333); padding:24px; border-radius:16px; box-sizing:border-box;">
                 <h3 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 16px; color:#fff; font-family:'Plus Jakarta Sans', sans-serif;">Add Category Thumbnail</h3>
+                <div style="margin-bottom: 12px;">
+                    <input type="text" id="thumbTitleInput" placeholder="Enter thumbnail title name..." style="width:100%; padding:10px 14px; background:#000; border:1px solid var(--card-border, #333); color:#fff; border-radius:8px; font-family:'Plus Jakarta Sans', sans-serif; font-size:0.9rem; box-sizing:border-box;">
+                </div>
                 <div style="margin-bottom: 20px;">
                     <input type="url" id="thumbUrlInput" placeholder="Paste thumbnail image URL..." style="width:100%; padding:10px 14px; background:#000; border:1px solid var(--card-border, #333); color:#fff; border-radius:8px; font-family:'Plus Jakarta Sans', sans-serif; font-size:0.9rem; box-sizing:border-box;">
                 </div>
@@ -460,12 +450,40 @@
         const pageSize = 20;
         let currentSearchQuery = '';
         const CATEGORY_STORAGE_KEY = 'video_portal_category_items';
+        const DEDICATED_THUMB_STORAGE_PREFIX = 'video_portal_dedicated_thumb_';
+
+        function getActiveDedicatedThumbnailId() {
+            const params = new URLSearchParams(window.location.search);
+            const paramId = params.get('thumbId') || params.get('thumb') || '';
+            if (paramId) return paramId;
+            if (window.location.hash && window.location.hash.startsWith('#thumb=')) {
+                return decodeURIComponent(window.location.hash.slice(7));
+            }
+            return '';
+        }
+
+        function getCurrentStorageKey() {
+            const activeThumbId = getActiveDedicatedThumbnailId();
+            return activeThumbId ? `${DEDICATED_THUMB_STORAGE_PREFIX}${activeThumbId}` : CATEGORY_STORAGE_KEY;
+        }
+
+        function openDedicatedThumbnailPage(stream, index) {
+            const thumbId = encodeURIComponent(String(stream.id || stream.createdAt || stream.thumbnail || index));
+            const baseUrl = window.location.href.split('#')[0].split('?')[0];
+            window.location.href = `${baseUrl}?thumbId=${thumbId}`;
+        }
 
         function openAddThumbModal() {
             document.getElementById('addThumbModal').style.display = 'flex';
+            const titleInput = document.getElementById('thumbTitleInput');
             const urlInput = document.getElementById('thumbUrlInput');
+            if (titleInput) titleInput.value = '';
             urlInput.value = '';
-            urlInput.focus();
+            if (titleInput) {
+                titleInput.focus();
+            } else {
+                urlInput.focus();
+            }
         }
 
         function closeAddThumbModal() {
@@ -473,9 +491,10 @@
         }
 
         function getCategoryItems() {
+            const storageKey = getCurrentStorageKey();
             let localCategoryItems = [];
             try {
-                const rawCat = localStorage.getItem(CATEGORY_STORAGE_KEY);
+                const rawCat = localStorage.getItem(storageKey);
                 if (rawCat) {
                     const parsed = JSON.parse(rawCat);
                     if (Array.isArray(parsed)) localCategoryItems = parsed;
@@ -486,6 +505,8 @@
         }
 
         function saveCategoryThumbnail() {
+            const titleInput = document.getElementById('thumbTitleInput');
+            const titleVal = titleInput ? titleInput.value.trim() : '';
             const urlVal = document.getElementById('thumbUrlInput').value.trim();
 
             if (!urlVal) {
@@ -493,22 +514,26 @@
                 return;
             }
 
+            const storageKey = getCurrentStorageKey();
             let existing = [];
             try {
-                const rawCat = localStorage.getItem(CATEGORY_STORAGE_KEY);
+                const rawCat = localStorage.getItem(storageKey);
                 if (rawCat) {
                     const parsed = JSON.parse(rawCat);
                     if (Array.isArray(parsed)) existing = parsed;
                 }
             } catch (e) {}
 
+            const createdAt = Date.now();
             existing.push({
+                id: `${createdAt}_${Math.random().toString(36).slice(2, 8)}`,
+                "title": titleVal,
                 "thumbnail": urlVal,
-                createdAt: Date.now()
+                createdAt
             });
 
             try {
-                localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(existing));
+                localStorage.setItem(storageKey, JSON.stringify(existing));
             } catch (e) {}
 
             currentPage = 1;
@@ -593,6 +618,11 @@
                 await StorageDB.initDB();
             }
 
+            const activeThumbId = getActiveDedicatedThumbnailId();
+            if (activeThumbId) {
+                document.title = `Video Portal - ${decodeURIComponent(activeThumbId)}`;
+            }
+
             const searchInput = document.getElementById('searchInput');
             if (searchInput) {
                 searchInput.addEventListener('input', (e) => {
@@ -602,7 +632,16 @@
                 });
             }
 
+            const thumbTitleInput = document.getElementById('thumbTitleInput');
             const thumbUrlInput = document.getElementById('thumbUrlInput');
+            if (thumbTitleInput) {
+                thumbTitleInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (thumbUrlInput) thumbUrlInput.focus();
+                    }
+                });
+            }
             if (thumbUrlInput) {
                 thumbUrlInput.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter') {
@@ -659,9 +698,10 @@
 
             grid.innerHTML = '';
             
-            paginatedItems.forEach((stream) => {
+            paginatedItems.forEach((stream, idx) => {
                 const card = document.createElement('div');
                 card.className = `mondrian-card portrait`;
+                card.onclick = () => openDedicatedThumbnailPage(stream, startIndex + idx);
 
                 let logoHtml = '';
 
@@ -669,7 +709,6 @@
                     <div class="mondrian-thumb">
                         ${logoHtml}
                         ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title || ''}" class="lazy-thumb" srcset="" sizes="100vw">` : '<div style="color:#888;font-size:0.80rem;">No Thumbnail</div>'}
-                        <div class="mondrian-overlay">${stream.title || ''}</div>
                     </div>`;
             
                 grid.appendChild(card);
