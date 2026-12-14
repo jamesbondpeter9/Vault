@@ -752,6 +752,8 @@
 
         function updateTwoCardFeatureLinks(tagName) {
             const featuredSquares = document.getElementById('featuredSquares');
+            const grid = document.getElementById('streamsGrid');
+            const paginationBar = document.getElementById('paginationBar');
             const videoTagLink = document.getElementById('videoTagLink');
             const albumsTagLink = document.getElementById('albumsTagLink');
 
@@ -765,6 +767,14 @@
             if (featuredSquares) {
                 featuredSquares.style.display = showTwoCardFeature ? 'grid' : 'none';
             }
+
+            if (showTwoCardFeature) {
+                if (grid) grid.style.display = 'none';
+                if (paginationBar) paginationBar.style.display = 'none';
+            } else {
+                if (grid) grid.style.display = '';
+                if (paginationBar) paginationBar.style.display = '';
+            }
         }
 
         function openDedicatedThumbnailPage(stream, index) {
@@ -772,30 +782,31 @@
             const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
             const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
 
+            const lookupKeys = [targetSubhead, thumbIdentifier];
+            let hasSubheadThumbnails = false;
+            for (const key of lookupKeys) {
+                const items = getSubheadThumbnailsForTarget(key);
+                if (Array.isArray(items) && items.length > 0) {
+                    hasSubheadThumbnails = true;
+                    break;
+                }
+            }
+
             if (!activeSubhead) {
-                const nestedSubheads = getSubheadThumbnailsForTarget(targetSubhead);
-                if (Array.isArray(nestedSubheads) && nestedSubheads.length > 0) {
+                if (hasSubheadThumbnails) {
                     const thumbId = encodeURIComponent(targetSubhead);
                     const baseUrl = window.location.href.split('#')[0].split('?')[0];
                     window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
                 } else {
-                    // Clicking a thumbnail that does not have subhead thumbnails simply shows 2-card feature
                     showTwoCardFeature = true;
                     updateTwoCardFeatureLinks(thumbIdentifier);
                 }
                 return;
             }
 
-            // Clicking a subhead thumbnail: if it has subhead thumbnails, open it with 2-card feature; otherwise simply show 2-card feature
-            const nestedSubheads = getSubheadThumbnailsForTarget(targetSubhead);
-            if (Array.isArray(nestedSubheads) && nestedSubheads.length > 0) {
-                const thumbId = encodeURIComponent(targetSubhead);
-                const baseUrl = window.location.href.split('#')[0].split('?')[0];
-                window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=1`;
-            } else {
-                showTwoCardFeature = true;
-                updateTwoCardFeatureLinks(thumbIdentifier);
-            }
+            // Already inside a subhead view: clicking a subhead thumbnail shows only the 2-card feature
+            showTwoCardFeature = true;
+            updateTwoCardFeatureLinks(thumbIdentifier);
         }
 
         function openAddThumbModal() {
@@ -981,8 +992,7 @@
             if (activeThumbId) {
                 const decodedId = decodeURIComponent(activeThumbId);
                 document.title = `Video Portal - ${decodedId}`;
-                const nestedSubheads = getSubheadThumbnailsForTarget(decodedId);
-                showTwoCardFeature = featureParam === '1' || (Array.isArray(nestedSubheads) && nestedSubheads.length === 0);
+                showTwoCardFeature = featureParam === '1';
                 updateTwoCardFeatureLinks(decodedId);
             } else {
                 showTwoCardFeature = false;
