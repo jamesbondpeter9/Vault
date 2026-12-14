@@ -23,11 +23,8 @@
             margin-left: auto;
             margin-right: auto;
         }
-        @media(max-width: 900px) { .nav-bar-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media(max-width: 500px) {
             .nav-bar-compact {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: 2px;
                 margin-bottom: 20px;
                 max-width: 100% !important;
@@ -234,30 +231,6 @@
                 display: none !important;
             }
 
-            .mondrian-nav-box {
-                height: 52px !important;
-                font-size: 0.85rem !important;
-                border-radius: 12px !important;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: transparent;
-                color: #fff;
-                border: 1px solid var(--card-border);
-                text-decoration: none;
-                box-sizing: border-box;
-                font-family: 'Plus Jakarta Sans', sans-serif;
-                font-weight: 700;
-                transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-            }
-
-            .mondrian-nav-box:hover {
-                background: #fff;
-                color: #000;
-                border-color: #fff;
-                transform: translateY(-1px);
-            }
-
             .mobile-hide-nav {
                 display: block;
             }
@@ -331,6 +304,32 @@
             font-weight: 700;
             font-family: 'Plus Jakarta Sans', sans-serif;
         }
+
+        /* Subhead Vault Featured Squares */
+        .featured-squares-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 2px;
+            margin-bottom: 24px;
+            max-width: 1700px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        @media(max-width: 900px) { .featured-squares-grid { grid-template-columns: 1fr; } }
+
+        .featured-square-card {
+            background: var(--card-bg, #111);
+            border: 1px solid var(--card-border, #333);
+            border-radius: 20px;
+            overflow: hidden;
+            position: relative;
+            aspect-ratio: auto !important;
+            height: calc(180px * 3.3 + 4px);
+            box-shadow: 0 15px 30px rgba(0,0,0,0.6), var(--neon-glow);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
     </style>
 
     <!-- Smooth Mobile Browser Detection & Thumbnail Brightness Guard -->
@@ -350,7 +349,6 @@
                     ? window.matchMedia(MOBILE_MQ).matches
                     : (window.innerWidth <= 500);
 
-                // Mobile browser if explicitly mobile UA/ClientHints, or coarse-pointer touch device on mobile viewport
                 return uaDataMobile || uaMobile || (isSmallViewport && (hasCoarsePointer || hasTouch));
             }
 
@@ -376,7 +374,6 @@
                 rafId = (window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); })(applyMobileBrowserState);
             }
 
-            // Immediate pre-paint evaluation
             applyMobileBrowserState();
 
             if (typeof window.matchMedia === 'function') {
@@ -400,13 +397,29 @@
 </head>
 <body>
     <div class="site-container">
-        <!-- Compact Top Nav Bar (Photostream removed) -->
+        <!-- Compact Top Nav Bar -->
         <div class="nav-bar-compact">
             <a href="../index.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Home</div></a>
             <a href="javascript:void(0)" onclick="openAddThumbModal()" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.2rem; font-weight: 900;" title="Add Thumbnail URL">+</div></a>
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1rem; font-weight: 800;" title="Search">🔍</div></a>
         </div>
-        
+
+        <!-- Subhead Vault Featured Squares (shown when opening a thumbnail's subhead webpage) -->
+        <div class="featured-squares-grid" id="featuredSquares" style="display:none;">
+            <!-- Left Square (Albums - connected to Image/albums.html) -->
+            <div class="featured-square-card">
+                <div id="featThumb1" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
+                    <a id="albumsTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Albums</a>
+                </div>
+            </div>
+            <!-- Right Square (Videos - connected to Media/videotag.html) -->
+            <div class="featured-square-card">
+                <div id="featThumb2" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;position:relative;">
+                    <a id="videoTagLink" href="#" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.4rem; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.9); z-index: 5; text-decoration: none;">Videos</a>
+                </div>
+            </div>
+        </div>
+
         <div class="home-grid" id="streamsGrid"></div>
         <div class="pagination-bar" id="paginationBar"></div>
 
@@ -441,7 +454,7 @@
             </div>
         </div>
     </div>
-    
+
     <script src="../config.js"></script>
     <script src="storage.js"></script>
     <script src="../github-sync.js"></script>
@@ -450,14 +463,13 @@
         const pageSize = 20;
         let currentSearchQuery = '';
         const CATEGORY_STORAGE_KEY = 'video_portal_category_items';
-        const DEDICATED_THUMB_STORAGE_PREFIX = 'video_portal_dedicated_thumb_';
         const SUBHEAD_STORAGE_PREFIX = 'video_portal_category_subhead_';
         const CATEGORY_JSON_PATH = './category.json';
         const MEDIA_CATEGORY_JSON_PATH = '/Media/category.json';
         const CATEGORY_JSON_CACHE_KEY = 'video_portal_category_json_cache';
         let categoryJsonData = { studio: [] };
 
-        function getActiveSubheadOrThumbId() {
+        function getSelectedSubheadName() {
             const params = new URLSearchParams(window.location.search);
             const paramSubhead = params.get('subhead') || params.get('name') || params.get('thumbId') || params.get('thumb') || '';
             if (paramSubhead) {
@@ -465,9 +477,6 @@
             }
             if (window.location.hash && window.location.hash.startsWith('#subhead=')) {
                 return decodeURIComponent(window.location.hash.slice(9));
-            }
-            if (window.location.hash && window.location.hash.startsWith('#thumb=')) {
-                return decodeURIComponent(window.location.hash.slice(7));
             }
             const pathname = window.location.pathname || '';
             const lowerPath = pathname.toLowerCase();
@@ -480,15 +489,6 @@
                 }
             }
             return '';
-        }
-
-        function getActiveDedicatedThumbnailId() {
-            return getActiveSubheadOrThumbId();
-        }
-
-        function getCurrentStorageKey() {
-            const activeThumbId = getActiveDedicatedThumbnailId();
-            return activeThumbId ? `${DEDICATED_THUMB_STORAGE_PREFIX}${activeThumbId}` : CATEGORY_STORAGE_KEY;
         }
 
         function getSubheadStorageKey(subheadName) {
@@ -611,10 +611,11 @@
             }
 
             const lowerSubhead = String(activeSubhead).toLowerCase();
-            let parentIndex = currentJson.studio.findIndex((entry) =>
+            let parentIndex = currentJson.studio.findIndex((entry, idx) =>
                 (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
                 (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
-                String(entry && entry.createdAt) === String(activeSubhead)
+                String(entry && entry.createdAt) === String(activeSubhead) ||
+                String(idx) === String(activeSubhead)
             );
 
             if (parentIndex === -1) {
@@ -645,10 +646,11 @@
         function getJsonSubheadItems(activeSubhead) {
             const currentJson = loadCachedCategoryJson();
             const lowerSubhead = String(activeSubhead).toLowerCase();
-            const parentEntry = currentJson.studio.find((entry) =>
+            const parentEntry = currentJson.studio.find((entry, idx) =>
                 (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
                 (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
-                String(entry && entry.createdAt) === String(activeSubhead)
+                String(entry && entry.createdAt) === String(activeSubhead) ||
+                String(idx) === String(activeSubhead)
             );
 
             if (parentEntry && Array.isArray(parentEntry.subhead)) {
@@ -672,130 +674,70 @@
             }));
         }
 
-        function openDedicatedThumbnailPage(stream, index) {
-            const activeSubhead = getActiveSubheadOrThumbId();
-            const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
-            const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
-            const thumbId = encodeURIComponent(targetSubhead);
-            const baseUrl = window.location.href.split('#')[0].split('?')[0];
-            window.location.href = `${baseUrl}?thumbId=${thumbId}`;
-        }
-
-        function openAddThumbModal() {
-            document.getElementById('addThumbModal').style.display = 'flex';
-            const titleInput = document.getElementById('thumbTitleInput');
-            const urlInput = document.getElementById('thumbUrlInput');
-            if (titleInput) titleInput.value = '';
-            urlInput.value = '';
-            if (titleInput) {
-                titleInput.focus();
-            } else {
-                urlInput.focus();
-            }
-        }
-
-        function closeAddThumbModal() {
-            document.getElementById('addThumbModal').style.display = 'none';
-        }
-
         function getCategoryItems() {
-            const activeSubhead = getActiveSubheadOrThumbId();
+            const activeSubhead = getSelectedSubheadName();
             if (activeSubhead) {
                 const subItems = getJsonSubheadItems(activeSubhead);
                 if (subItems.length > 0) return subItems;
-
                 try {
                     const rawSub = localStorage.getItem(getSubheadStorageKey(activeSubhead));
                     if (rawSub) {
                         const parsedSub = JSON.parse(rawSub);
-                        if (Array.isArray(parsedSub) && parsedSub.length > 0) return parsedSub;
+                        if (Array.isArray(parsedSub)) return parsedSub;
                     }
                 } catch (e) {}
-            } else {
-                const frontItems = getJsonFrontPageItems();
-                if (frontItems.length > 0) return frontItems;
+                return [];
             }
 
-            const storageKey = getCurrentStorageKey();
-            let localCategoryItems = [];
+            const frontItems = getJsonFrontPageItems();
+            if (frontItems.length > 0) return frontItems;
+
             try {
-                const rawCat = localStorage.getItem(storageKey);
-                if (rawCat) {
-                    const parsed = JSON.parse(rawCat);
-                    if (Array.isArray(parsed)) localCategoryItems = parsed;
+                const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) return parsed;
                 }
             } catch (e) {}
-
-            return localCategoryItems;
+            return [];
         }
 
-        function saveCategoryThumbnail() {
-            const titleInput = document.getElementById('thumbTitleInput');
-            const titleVal = titleInput ? titleInput.value.trim() : '';
-            const urlVal = document.getElementById('thumbUrlInput').value.trim();
+        function openDedicatedThumbnailPage(stream, index) {
+            const activeSubhead = getSelectedSubheadName();
+            const thumbIdentifier = String((stream && stream.title) || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
+            const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
 
-            if (!urlVal) {
-                document.getElementById('thumbUrlInput').focus();
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const origin = window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
+                const baseMediaPrefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                window.location.href = `${origin}${baseMediaPrefix}/Category.html?subhead=${encodeURIComponent(targetSubhead)}`;
                 return;
             }
-
-            const activeSubhead = getActiveSubheadOrThumbId();
-            const storageKey = getCurrentStorageKey();
-            let existing = [];
-            try {
-                const rawCat = localStorage.getItem(storageKey);
-                if (rawCat) {
-                    const parsed = JSON.parse(rawCat);
-                    if (Array.isArray(parsed)) existing = parsed;
-                }
-            } catch (e) {}
-
-            const createdAt = Date.now();
-            const newItem = {
-                id: `${createdAt}_${Math.random().toString(36).slice(2, 8)}`,
-                "title": titleVal,
-                "thumbnail": urlVal,
-                createdAt
-            };
-            existing.push(newItem);
-
-            try {
-                localStorage.setItem(storageKey, JSON.stringify(existing));
-                if (activeSubhead) {
-                    const subKey = getSubheadStorageKey(activeSubhead);
-                    const rawSub = localStorage.getItem(subKey);
-                    const subList = rawSub ? JSON.parse(rawSub) : [];
-                    if (Array.isArray(subList)) {
-                        subList.push(newItem);
-                        localStorage.setItem(subKey, JSON.stringify(subList));
-                    }
-                }
-            } catch (e) {}
-
-            appendItemToCategoryJson(newItem, activeSubhead);
-
-            currentPage = 1;
-            closeAddThumbModal();
-            renderPortalStreams();
+            const baseUrl = window.location.href.split('#')[0].split('?')[0];
+            window.location.href = `${baseUrl}?subhead=${encodeURIComponent(targetSubhead)}`;
         }
 
-        function openSearchModal() {
-            document.getElementById('searchModal').style.display = 'flex';
-            const searchInput = document.getElementById('searchInput');
-            searchInput.value = currentSearchQuery;
-            searchInput.focus();
+        function renderPagination(totalItems) {
+            const bar = document.getElementById('paginationBar');
+            if (!bar) return;
+            const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+            if (totalPages <= 1) {
+                bar.innerHTML = '';
+                return;
+            }
+            bar.innerHTML = `
+                <button type="button" class="page-btn" ${currentPage <= 1 ? 'disabled' : ''} onclick="changePage(${currentPage - 1})">Prev</button>
+                <span class="page-info">Page ${currentPage} of ${totalPages}</span>
+                <button type="button" class="page-btn" ${currentPage >= totalPages ? 'disabled' : ''} onclick="changePage(${currentPage + 1})">Next</button>
+            `;
         }
 
-        function closeSearchModal() {
-            document.getElementById('searchModal').style.display = 'none';
-        }
-
-        function clearSearchFilter() {
-            currentSearchQuery = '';
-            document.getElementById('searchInput').value = '';
-            currentPage = 1;
-            renderPortalStreams();
-            closeSearchModal();
+        function changePage(nextPage) {
+            currentPage = Math.max(1, nextPage);
+            renderFrontPageThumbnails();
         }
 
         function autoAdjustCardForLogo(card, img) {
@@ -851,65 +793,19 @@
             })
             : null;
 
-        document.addEventListener('DOMContentLoaded', async () => {
-            if (typeof StorageDB !== 'undefined' && typeof StorageDB.initDB === 'function') {
-                await StorageDB.initDB();
-            }
-
-            await loadCategoryJsonFromFile();
-
-            const activeThumbId = getActiveDedicatedThumbnailId();
-            if (activeThumbId) {
-                document.title = `Video Portal - ${decodeURIComponent(activeThumbId)}`;
-            }
-
-            const searchInput = document.getElementById('searchInput');
-            if (searchInput) {
-                searchInput.addEventListener('input', (e) => {
-                    currentSearchQuery = e.target.value.trim().toLowerCase();
-                    currentPage = 1;
-                    renderPortalStreams();
-                });
-            }
-
-            const thumbTitleInput = document.getElementById('thumbTitleInput');
-            const thumbUrlInput = document.getElementById('thumbUrlInput');
-            if (thumbTitleInput) {
-                thumbTitleInput.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter') {
-                        e.preventDefault();
-                        if (thumbUrlInput) thumbUrlInput.focus();
-                    }
-                });
-            }
-            if (thumbUrlInput) {
-                thumbUrlInput.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter') {
-                        e.preventDefault();
-                        saveCategoryThumbnail();
-                    }
-                });
-            }
-
-            renderPortalStreams();
-        });
-
-        window.addEventListener('resize', runAutomatedThumbnailHeightSync, { passive: true });
-        window.addEventListener('orientationchange', runAutomatedThumbnailHeightSync, { passive: true });
-
-        function renderPortalStreams() {
-            let allStreams = getCategoryItems();
-
+        function renderFrontPageThumbnails() {
             const grid = document.getElementById('streamsGrid');
-            const paginationBar = document.getElementById('paginationBar');
+            if (!grid) return;
+
+            let allStreams = getCategoryItems();
 
             if (categoryCardResizeObserver) {
                 categoryCardResizeObserver.disconnect();
             }
-            
+
             if (!Array.isArray(allStreams) || allStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No thumbnails found. Click "+" to add a thumbnail URL!</div>`;
-                paginationBar.innerHTML = '';
+                renderPagination(0);
                 return;
             }
 
@@ -924,7 +820,7 @@
 
             if (filteredStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No matching thumbnails found for "${currentSearchQuery}".</div>`;
-                paginationBar.innerHTML = '';
+                renderPagination(0);
                 return;
             }
 
@@ -937,7 +833,7 @@
             const paginatedItems = filteredStreams.slice(startIndex, endIndex);
 
             grid.innerHTML = '';
-            
+
             paginatedItems.forEach((stream, idx) => {
                 const card = document.createElement('div');
                 card.className = `mondrian-card portrait`;
@@ -950,7 +846,7 @@
                         ${logoHtml}
                         ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title || ''}" class="lazy-thumb" srcset="" sizes="100vw">` : '<div style="color:#888;font-size:0.80rem;">No Thumbnail</div>'}
                     </div>`;
-            
+
                 grid.appendChild(card);
 
                 if (categoryCardResizeObserver) {
@@ -963,7 +859,7 @@
                         const updateRatio = () => {
                             autoAdjustCardForLogo(card, img);
                         };
-                        
+
                         if (img.complete) {
                             updateRatio();
                         } else {
@@ -974,41 +870,11 @@
             });
 
             runAutomatedThumbnailHeightSync();
-
-            paginationBar.innerHTML = '';
-            if (totalPages > 1) {
-                const prevBtn = document.createElement('button');
-                prevBtn.className = 'page-btn';
-                prevBtn.textContent = '← Prev';
-                prevBtn.disabled = currentPage === 1;
-                prevBtn.onclick = () => {
-                    if (currentPage > 1) {
-                        currentPage--;
-                        renderPortalStreams();
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
-                };
-                paginationBar.appendChild(prevBtn);
-
-                const pageInfo = document.createElement('span');
-                pageInfo.className = 'page-info';
-                pageInfo.textContent = `Page ${currentPage} of ${totalPages}`;
-                paginationBar.appendChild(pageInfo);
-
-                const nextBtn = document.createElement('button');
-                nextBtn.className = 'page-btn';
-                nextBtn.textContent = 'Next →';
-                nextBtn.disabled = currentPage === totalPages;
-                nextBtn.onclick = () => {
-                    if (currentPage < totalPages) {
-                        currentPage++;
-                        renderPortalStreams();
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
-                };
-                paginationBar.appendChild(nextBtn);
-            }
+            renderPagination(filteredStreams.length);
         }
+
+        window.addEventListener('resize', runAutomatedThumbnailHeightSync, { passive: true });
+        window.addEventListener('orientationchange', runAutomatedThumbnailHeightSync, { passive: true });
     </script>
 </body>
 </html>
