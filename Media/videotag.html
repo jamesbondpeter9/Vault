@@ -55,9 +55,8 @@
         .shuffle-btn {
             background: transparent;
             color: #fff;
-            border: 1px solid var(--card-border);
-            border-radius: 10px;
-            padding: 2px 10px;
+            border: none;
+            padding: 2px 6px;
             margin-left: 8px;
             font-size: 1.15rem;
             line-height: 1.4;
@@ -65,12 +64,57 @@
             vertical-align: middle;
             font-family: 'Plus Jakarta Sans', sans-serif;
             font-weight: 700;
-            transition: all 0.2s ease;
+            outline: none;
+            transition: transform 0.2s ease, opacity 0.2s ease;
         }
         .shuffle-btn:hover {
-            background: #fff;
-            color: #000;
+            transform: scale(1.12);
+            opacity: 0.85;
+        }
+        .search-symbol-btn {
+            background: transparent;
+            color: #fff;
+            border: none;
+            padding: 2px 6px;
+            margin-left: 4px;
+            font-size: 1.15rem;
+            line-height: 1.4;
+            cursor: pointer;
+            vertical-align: middle;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-weight: 700;
+            outline: none;
+            transition: transform 0.2s ease, opacity 0.2s ease;
+        }
+        .search-symbol-btn:hover {
+            transform: scale(1.12);
+            opacity: 0.85;
+        }
+        .header-search-wrap {
+            display: none;
+            margin-top: 12px;
+            max-width: 420px;
+        }
+        .header-search-wrap.active {
+            display: block;
+        }
+        .header-search-input {
+            width: 100%;
+            height: 40px;
+            padding: 0 14px;
+            border-radius: 12px;
+            border: 1px solid var(--card-border);
+            background: rgba(0, 0, 0, 0.45);
+            color: #fff;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 0.85rem;
+            box-sizing: border-box;
+            outline: none;
+            transition: border-color 0.2s ease, background 0.2s ease;
+        }
+        .header-search-input:focus {
             border-color: #fff;
+            background: rgba(0, 0, 0, 0.7);
         }
         .tag-grid {
             display: grid;
@@ -79,6 +123,7 @@
             grid-auto-flow: dense;
             gap: 4px;
             align-items: stretch;
+            contain: layout style;
         }
         @media(max-width: 1400px) { .tag-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media(max-width: 900px) { .tag-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 150px; } }
@@ -95,6 +140,7 @@
             display: block;
             box-sizing: border-box;
             transition: transform 0.2s ease, box-shadow 0.2s ease;
+            will-change: transform;
         }
         .mondrian-card:hover {
             transform: translateY(-2px);
@@ -211,6 +257,9 @@
         <div class="tag-header">
             <h1 id="tagTitle" style="font-size: 1.6rem; font-weight: 800; color: #fff; margin-bottom: 4px;">Tagged Videos</h1>
             <p id="tagSubtitle" style="color: var(--text-muted); font-size: 0.85rem;">Videos featuring this model</p>
+            <div class="header-search-wrap" id="headerSearchWrap">
+                <input type="text" class="header-search-input" id="headerSearchInput" placeholder="Search thumbnails by title..." aria-label="Search thumbnails">
+            </div>
         </div>
 
         <div class="tag-grid" id="tagGrid"></div>
@@ -274,9 +323,33 @@
             const displayTagName = rawHeaderTitle || rawSubheadTitle || leafTagName || rawTag;
 
             const titleEl = document.getElementById('tagTitle');
-            const setHeadingWithShuffle = (headingText) => {
+            const headerSearchWrap = document.getElementById('headerSearchWrap');
+            const headerSearchInput = document.getElementById('headerSearchInput');
+
+            let searchQuery = '';
+            let activeStreams = [];
+            let displayedStreams = [];
+            let currentPage = 1;
+            let renderRafId = null;
+            let scheduleRender = () => {};
+
+            const applySearchFilter = () => {
+                const q = searchQuery.trim().toLowerCase();
+                if (!q) {
+                    displayedStreams = activeStreams.slice();
+                } else {
+                    displayedStreams = activeStreams.filter(stream =>
+                        String(stream.title || '').toLowerCase().includes(q)
+                    );
+                }
+                currentPage = 1;
+                scheduleRender();
+            };
+
+            const setHeadingWithControls = (headingText) => {
                 titleEl.textContent = '';
                 titleEl.appendChild(document.createTextNode(headingText));
+
                 const shuffleBtn = document.createElement('button');
                 shuffleBtn.type = 'button';
                 shuffleBtn.className = 'shuffle-btn';
@@ -290,20 +363,48 @@
                         [displayedStreams[i], displayedStreams[j]] = [displayedStreams[j], displayedStreams[i]];
                     }
                     currentPage = 1;
-                    renderPage();
+                    scheduleRender();
                 });
+
+                const searchBtn = document.createElement('button');
+                searchBtn.type = 'button';
+                searchBtn.className = 'search-symbol-btn';
+                searchBtn.id = 'searchBtn';
+                searchBtn.title = 'Search thumbnails';
+                searchBtn.setAttribute('aria-label', 'Search thumbnails');
+                searchBtn.textContent = '🔍';
+                searchBtn.addEventListener('click', () => {
+                    const willOpen = !headerSearchWrap.classList.contains('active');
+                    headerSearchWrap.classList.toggle('active', willOpen);
+                    if (willOpen) {
+                        headerSearchInput.focus();
+                    } else {
+                        headerSearchInput.value = '';
+                        if (searchQuery !== '') {
+                            searchQuery = '';
+                            applySearchFilter();
+                        }
+                    }
+                });
+
                 titleEl.appendChild(shuffleBtn);
+                titleEl.appendChild(searchBtn);
             };
 
             if (displayTagName) {
-                setHeadingWithShuffle(`${displayTagName} - Videos`);
+                setHeadingWithControls(`${displayTagName} - Videos`);
                 document.title = `${displayTagName} Videos - Portal`;
                 if (isCategoryTagRequest) {
                     document.getElementById('tagSubtitle').textContent = 'Videos tagged under this studio';
                 }
             } else {
-                setHeadingWithShuffle(titleEl.textContent);
+                setHeadingWithControls(titleEl.textContent);
             }
+
+            headerSearchInput.addEventListener('input', (e) => {
+                searchQuery = e.target.value || '';
+                applySearchFilter();
+            });
 
             const targetNamesLower = new Set(
                 [rawTag, leafTagName, rawSubheadTitle, ...tagSegments]
@@ -326,12 +427,28 @@
                 console.warn('Direct JSON fetch fallback error:', e);
             }
 
+            const seenStreamKeys = new Set();
+            const getStreamKey = (s) => `${s && s.url ? s.url : ''}::${s && s.title ? s.title : ''}`;
+
+            allStreams.forEach(s => {
+                if (s) seenStreamKeys.add(getStreamKey(s));
+            });
+
             mediaJsonStreams.forEach(taggedStream => {
-                const exists = allStreams.some(
-                    s => s && s.url === taggedStream.url && s.title === taggedStream.title
-                );
-                if (!exists) {
+                if (!taggedStream) return;
+                const key = getStreamKey(taggedStream);
+                if (!seenStreamKeys.has(key)) {
+                    seenStreamKeys.add(key);
                     allStreams.push(taggedStream);
+                }
+            });
+
+            const globalIndexMap = new Map();
+            allStreams.forEach((s, idx) => {
+                if (!s) return;
+                const key = getStreamKey(s);
+                if (!globalIndexMap.has(key)) {
+                    globalIndexMap.set(key, idx);
                 }
             });
 
@@ -433,12 +550,12 @@
                 String(a.stream.title || '').localeCompare(String(b.stream.title || ''), undefined, { sensitivity: 'base' })
             );
 
-            let displayedStreams = (latestItem ? [latestItem.stream] : []).concat(
+            activeStreams = (latestItem ? [latestItem.stream] : []).concat(
                 remainingItems.map(item => item.stream)
             );
+            displayedStreams = activeStreams.slice();
 
             const pageSize = 20;
-            let currentPage = 1;
 
             const renderPage = () => {
                 const totalPages = Math.max(1, Math.ceil(displayedStreams.length / pageSize));
@@ -448,24 +565,32 @@
                 const startIdx = (currentPage - 1) * pageSize;
                 const pageStreams = displayedStreams.slice(startIdx, startIdx + pageSize);
 
-                grid.innerHTML = '';
+                if (pageStreams.length === 0) {
+                    grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 60px;">No matching videos found.</div>`;
+                    paginationBar.style.display = 'none';
+                    return;
+                }
+
+                const fragment = document.createDocumentFragment();
                 pageStreams.forEach((stream) => {
                     const card = document.createElement('a');
-                    const globalIndex = allStreams.findIndex(s => s.url === stream.url && s.title === stream.title);
+                    const mappedIndex = globalIndexMap.get(getStreamKey(stream));
+                    const globalIndex = mappedIndex !== undefined ? mappedIndex : 0;
 
                     // Pointing stream cards directly to watch.html inside Media folder
-                    card.href = `watch.html?index=${globalIndex !== -1 ? globalIndex : 0}`;
+                    card.href = `watch.html?index=${globalIndex}`;
                     card.className = 'mondrian-card portrait';
 
-                    card.innerHTML = `
-                        <div class="mondrian-thumb">
-                            ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title}" class="lazy-thumb">` : '<div style="color:#888;font-size:0.8rem;">No Thumbnail</div>'}
-                            <div class="mondrian-overlay">${stream.title}</div>
-                        </div>`;
-                    grid.appendChild(card);
+                    const thumbBox = document.createElement('div');
+                    thumbBox.className = 'mondrian-thumb';
 
                     if (stream.thumbnail) {
-                        const img = card.querySelector('.lazy-thumb');
+                        const img = document.createElement('img');
+                        img.src = stream.thumbnail;
+                        img.alt = stream.title || '';
+                        img.className = 'lazy-thumb';
+                        img.loading = 'lazy';
+                        img.decoding = 'async';
                         img.onload = () => {
                             const ratio = img.naturalWidth / img.naturalHeight;
                             if (ratio < 0.85) {
@@ -476,8 +601,24 @@
                                 card.className = 'mondrian-card square';
                             }
                         };
+                        thumbBox.appendChild(img);
+                    } else {
+                        const noThumb = document.createElement('div');
+                        noThumb.style.cssText = 'color:#888;font-size:0.8rem;';
+                        noThumb.textContent = 'No Thumbnail';
+                        thumbBox.appendChild(noThumb);
                     }
+
+                    const overlay = document.createElement('div');
+                    overlay.className = 'mondrian-overlay';
+                    overlay.textContent = stream.title || '';
+                    thumbBox.appendChild(overlay);
+
+                    card.appendChild(thumbBox);
+                    fragment.appendChild(card);
                 });
+
+                grid.replaceChildren(fragment);
 
                 if (displayedStreams.length > pageSize) {
                     paginationBar.style.display = 'flex';
@@ -492,10 +633,20 @@
                 }
             };
 
+            scheduleRender = () => {
+                if (renderRafId !== null) {
+                    cancelAnimationFrame(renderRafId);
+                }
+                renderRafId = requestAnimationFrame(() => {
+                    renderRafId = null;
+                    renderPage();
+                });
+            };
+
             prevPageBtn.addEventListener('click', () => {
                 if (currentPage > 1) {
                     currentPage -= 1;
-                    renderPage();
+                    scheduleRender();
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 }
             });
@@ -504,7 +655,7 @@
                 const totalPages = Math.max(1, Math.ceil(displayedStreams.length / pageSize));
                 if (currentPage < totalPages) {
                     currentPage += 1;
-                    renderPage();
+                    scheduleRender();
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 }
             });
@@ -514,7 +665,7 @@
                 const parsed = parseInt(pageJumpInput.value, 10);
                 if (!Number.isNaN(parsed)) {
                     currentPage = Math.min(Math.max(parsed, 1), totalPages);
-                    renderPage();
+                    scheduleRender();
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 } else {
                     pageJumpInput.value = String(currentPage);
