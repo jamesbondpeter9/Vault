@@ -52,6 +52,26 @@
             margin-bottom: 24px;
             box-shadow: 0 20px 40px rgba(0,0,0,0.8), var(--neon-glow);
         }
+        .shuffle-btn {
+            background: transparent;
+            color: #fff;
+            border: 1px solid var(--card-border);
+            border-radius: 10px;
+            padding: 2px 10px;
+            margin-left: 8px;
+            font-size: 1.15rem;
+            line-height: 1.4;
+            cursor: pointer;
+            vertical-align: middle;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-weight: 700;
+            transition: all 0.2s ease;
+        }
+        .shuffle-btn:hover {
+            background: #fff;
+            color: #000;
+            border-color: #fff;
+        }
         .tag-grid {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -121,6 +141,64 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
+        .pagination-bar {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 24px;
+            margin-bottom: 24px;
+        }
+        .pagination-btn {
+            min-width: 52px;
+            height: 44px;
+            padding: 0 16px;
+            border-radius: 12px;
+            background: transparent;
+            color: #fff;
+            border: 1px solid var(--card-border);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-sizing: border-box;
+            transition: all 0.2s ease;
+        }
+        .pagination-btn:hover:not(:disabled) {
+            background: #fff;
+            color: #000;
+            border-color: #fff;
+        }
+        .pagination-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .pagination-page-box {
+            width: 72px;
+            height: 44px;
+            border-radius: 12px;
+            background: transparent;
+            color: #fff;
+            border: 1px solid var(--card-border);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-align: center;
+            box-sizing: border-box;
+            transition: all 0.2s ease;
+            outline: none;
+        }
+        .pagination-page-box:focus,
+        .pagination-page-box:hover {
+            background: #fff;
+            color: #000;
+            border-color: #fff;
+        }
+        .pagination-page-box::-webkit-inner-spin-button,
+        .pagination-page-box::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
     </style>
 </head>
 <body>
@@ -136,6 +214,11 @@
         </div>
 
         <div class="tag-grid" id="tagGrid"></div>
+        <div class="pagination-bar" id="paginationBar" style="display: none;">
+            <button type="button" class="pagination-btn" id="prevPageBtn">&lt;</button>
+            <input type="number" class="pagination-page-box" id="pageJumpInput" min="1" value="1" aria-label="Page number" title="Page 1">
+            <button type="button" class="pagination-btn" id="nextPageBtn">&gt;</button>
+        </div>
     </div>
 
     <!-- Integrated Config, Storage & GitHub Sync Scripts with correct root relative prefixes -->
@@ -190,12 +273,36 @@
             const leafTagName = tagSegments.length > 0 ? tagSegments[tagSegments.length - 1] : rawTag;
             const displayTagName = rawHeaderTitle || rawSubheadTitle || leafTagName || rawTag;
 
+            const titleEl = document.getElementById('tagTitle');
+            const setHeadingWithShuffle = (headingText) => {
+                titleEl.textContent = '';
+                titleEl.appendChild(document.createTextNode(headingText));
+                const shuffleBtn = document.createElement('button');
+                shuffleBtn.type = 'button';
+                shuffleBtn.className = 'shuffle-btn';
+                shuffleBtn.id = 'shuffleBtn';
+                shuffleBtn.title = 'Shuffle thumbnails';
+                shuffleBtn.setAttribute('aria-label', 'Shuffle thumbnails');
+                shuffleBtn.textContent = '🔀';
+                shuffleBtn.addEventListener('click', () => {
+                    for (let i = displayedStreams.length - 1; i > 0; i--) {
+                        const j = Math.floor(Math.random() * (i + 1));
+                        [displayedStreams[i], displayedStreams[j]] = [displayedStreams[j], displayedStreams[i]];
+                    }
+                    currentPage = 1;
+                    renderPage();
+                });
+                titleEl.appendChild(shuffleBtn);
+            };
+
             if (displayTagName) {
-                document.getElementById('tagTitle').textContent = `${displayTagName} - Videos`;
+                setHeadingWithShuffle(`${displayTagName} - Videos`);
                 document.title = `${displayTagName} Videos - Portal`;
                 if (isCategoryTagRequest) {
                     document.getElementById('tagSubtitle').textContent = 'Videos tagged under this studio';
                 }
+            } else {
+                setHeadingWithShuffle(titleEl.textContent);
             }
 
             const targetNamesLower = new Set(
@@ -275,41 +382,155 @@
             const matchedStreams = allStreams.filter(stream => matchesStream(stream));
 
             const grid = document.getElementById('tagGrid');
+            const paginationBar = document.getElementById('paginationBar');
+            const prevPageBtn = document.getElementById('prevPageBtn');
+            const nextPageBtn = document.getElementById('nextPageBtn');
+            const pageJumpInput = document.getElementById('pageJumpInput');
+
             if (matchedStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 60px;">${isCategoryTagRequest ? 'No tagged videos found for this category.' : 'No tagged videos found for this model.'}</div>`;
                 return;
             }
 
-            grid.innerHTML = '';
-            matchedStreams.forEach((stream) => {
-                const card = document.createElement('a');
-                const globalIndex = allStreams.findIndex(s => s.url === stream.url && s.title === stream.title);
-                
-                // Pointing stream cards directly to watch.html inside Media folder
-                card.href = `watch.html?index=${globalIndex !== -1 ? globalIndex : 0}`;
-                card.className = 'mondrian-card portrait';
+            // Latest added thumbnail first, remaining arranged A-Z by title
+            const getAddedTimestamp = (stream) => {
+                const rawDate = stream.addedAt || stream.added_at || stream.createdAt || stream.created_at || stream.dateAdded || stream.date_added || stream.timestamp || stream.date;
+                if (typeof rawDate === 'number') return rawDate;
+                if (rawDate) {
+                    const parsed = Date.parse(rawDate);
+                    if (!Number.isNaN(parsed)) return parsed;
+                }
+                return null;
+            };
 
-                card.innerHTML = `
-                    <div class="mondrian-thumb">
-                        ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title}" class="lazy-thumb">` : '<div style="color:#888;font-size:0.8rem;">No Thumbnail</div>'}
-                        <div class="mondrian-overlay">${stream.title}</div>
-                    </div>`;
-                grid.appendChild(card);
+            const indexedMatched = matchedStreams.map((stream, idx) => ({
+                stream,
+                originalIndex: idx,
+                addedTs: getAddedTimestamp(stream)
+            }));
 
-                if (stream.thumbnail) {
-                    const img = card.querySelector('.lazy-thumb');
-                    img.onload = () => {
-                        const ratio = img.naturalWidth / img.naturalHeight;
-                        if (ratio < 0.85) {
-                            card.className = 'mondrian-card portrait';
-                        } else if (ratio > 1.25) {
-                            card.className = 'mondrian-card landscape';
-                        } else {
-                            card.className = 'mondrian-card square';
-                        }
-                    };
+            const hasExplicitDates = indexedMatched.some(item => item.addedTs !== null);
+            let latestItem = null;
+            let remainingItems = [];
+
+            if (hasExplicitDates) {
+                const datedItems = indexedMatched.filter(item => item.addedTs !== null);
+                if (datedItems.length > 0) {
+                    datedItems.sort((a, b) => b.addedTs - a.addedTs);
+                    latestItem = datedItems[0];
+                    remainingItems = indexedMatched.filter(item => item !== latestItem);
+                } else {
+                    latestItem = indexedMatched[indexedMatched.length - 1];
+                    remainingItems = indexedMatched.slice(0, -1);
+                }
+            } else {
+                // Fallback when no date field exists: treat the last added entry as latest
+                latestItem = indexedMatched[indexedMatched.length - 1];
+                remainingItems = indexedMatched.slice(0, -1);
+            }
+
+            remainingItems.sort((a, b) =>
+                String(a.stream.title || '').localeCompare(String(b.stream.title || ''), undefined, { sensitivity: 'base' })
+            );
+
+            let displayedStreams = (latestItem ? [latestItem.stream] : []).concat(
+                remainingItems.map(item => item.stream)
+            );
+
+            const pageSize = 20;
+            let currentPage = 1;
+
+            const renderPage = () => {
+                const totalPages = Math.max(1, Math.ceil(displayedStreams.length / pageSize));
+                if (currentPage > totalPages) currentPage = totalPages;
+                if (currentPage < 1) currentPage = 1;
+
+                const startIdx = (currentPage - 1) * pageSize;
+                const pageStreams = displayedStreams.slice(startIdx, startIdx + pageSize);
+
+                grid.innerHTML = '';
+                pageStreams.forEach((stream) => {
+                    const card = document.createElement('a');
+                    const globalIndex = allStreams.findIndex(s => s.url === stream.url && s.title === stream.title);
+
+                    // Pointing stream cards directly to watch.html inside Media folder
+                    card.href = `watch.html?index=${globalIndex !== -1 ? globalIndex : 0}`;
+                    card.className = 'mondrian-card portrait';
+
+                    card.innerHTML = `
+                        <div class="mondrian-thumb">
+                            ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title}" class="lazy-thumb">` : '<div style="color:#888;font-size:0.8rem;">No Thumbnail</div>'}
+                            <div class="mondrian-overlay">${stream.title}</div>
+                        </div>`;
+                    grid.appendChild(card);
+
+                    if (stream.thumbnail) {
+                        const img = card.querySelector('.lazy-thumb');
+                        img.onload = () => {
+                            const ratio = img.naturalWidth / img.naturalHeight;
+                            if (ratio < 0.85) {
+                                card.className = 'mondrian-card portrait';
+                            } else if (ratio > 1.25) {
+                                card.className = 'mondrian-card landscape';
+                            } else {
+                                card.className = 'mondrian-card square';
+                            }
+                        };
+                    }
+                });
+
+                if (displayedStreams.length > pageSize) {
+                    paginationBar.style.display = 'flex';
+                    prevPageBtn.disabled = currentPage <= 1;
+                    nextPageBtn.disabled = currentPage >= totalPages;
+                    pageJumpInput.min = '1';
+                    pageJumpInput.max = String(totalPages);
+                    pageJumpInput.value = String(currentPage);
+                    pageJumpInput.title = `Page ${currentPage} of ${totalPages}`;
+                } else {
+                    paginationBar.style.display = 'none';
+                }
+            };
+
+            prevPageBtn.addEventListener('click', () => {
+                if (currentPage > 1) {
+                    currentPage -= 1;
+                    renderPage();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
                 }
             });
+
+            nextPageBtn.addEventListener('click', () => {
+                const totalPages = Math.max(1, Math.ceil(displayedStreams.length / pageSize));
+                if (currentPage < totalPages) {
+                    currentPage += 1;
+                    renderPage();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            });
+
+            const jumpToInputPage = () => {
+                const totalPages = Math.max(1, Math.ceil(displayedStreams.length / pageSize));
+                const parsed = parseInt(pageJumpInput.value, 10);
+                if (!Number.isNaN(parsed)) {
+                    currentPage = Math.min(Math.max(parsed, 1), totalPages);
+                    renderPage();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                    pageJumpInput.value = String(currentPage);
+                }
+            };
+
+            pageJumpInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    jumpToInputPage();
+                }
+            });
+
+            pageJumpInput.addEventListener('change', jumpToInputPage);
+
+            renderPage();
         });
     </script>
 </body>
