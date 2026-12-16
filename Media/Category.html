@@ -148,35 +148,6 @@
             z-index: 10;
         }
 
-        .mondrian-delete-btn {
-            position: absolute;
-            top: 8px;
-            right: 8px;
-            width: 26px;
-            height: 26px;
-            border-radius: 999px;
-            border: 1px solid rgba(255, 255, 255, 0.35);
-            background: rgba(0, 0, 0, 0.78);
-            color: #fff;
-            font-family: 'Montserrat', sans-serif;
-            font-size: 0.9rem;
-            font-weight: 800;
-            line-height: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            z-index: 15;
-            padding: 0;
-            transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
-        }
-        .mondrian-delete-btn:hover {
-            background: #e11d48;
-            color: #fff;
-            border-color: #e11d48;
-            transform: scale(1.06);
-        }
-
         .mondrian-card.portrait { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 9 / 16; }
         .mondrian-card.landscape { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 16 / 9; }
         .mondrian-card.square { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 1 / 1; }
@@ -1058,75 +1029,6 @@
             }
         }
 
-        function isMatchingItem(candidate, targetStream) {
-            if (!candidate || !targetStream) return false;
-            if (targetStream.id && candidate.id && String(candidate.id) === String(targetStream.id)) return true;
-            if (targetStream.createdAt && candidate.createdAt && String(candidate.createdAt) === String(targetStream.createdAt)) return true;
-            const sameThumb = String(candidate.thumbnail || '') === String(targetStream.thumbnail || '');
-            const sameTitle = String(candidate.title || '') === String(targetStream.title || '');
-            return Boolean(sameThumb && sameTitle && (targetStream.thumbnail || targetStream.title));
-        }
-
-        function deleteCategoryThumbnail(stream, itemIndex) {
-            const activeSubhead = getActiveSubheadOrThumbId();
-            const currentJson = loadCachedCategoryJson();
-
-            if (activeSubhead) {
-                const lowerSubhead = String(activeSubhead).toLowerCase();
-                const parentEntry = currentJson.studio.find((entry) =>
-                    (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
-                    (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
-                    String(entry && entry.createdAt) === String(activeSubhead)
-                );
-                if (parentEntry && Array.isArray(parentEntry.subhead)) {
-                    parentEntry.subhead = parentEntry.subhead.filter((sub, idx) =>
-                        !isMatchingItem(sub, stream) && idx !== itemIndex
-                    );
-                }
-                persistCategoryJsonToFile(currentJson);
-
-                const subKey = getSubheadStorageKey(activeSubhead);
-                try {
-                    const rawSub = localStorage.getItem(subKey);
-                    if (rawSub) {
-                        const parsedSub = JSON.parse(rawSub);
-                        if (Array.isArray(parsedSub)) {
-                            localStorage.setItem(subKey, JSON.stringify(parsedSub.filter((it) => !isMatchingItem(it, stream))));
-                        }
-                    }
-                } catch (e) {}
-
-                const dedicatedKey = `${DEDICATED_THUMB_STORAGE_PREFIX}${activeSubhead}`;
-                try {
-                    const rawDedicated = localStorage.getItem(dedicatedKey);
-                    if (rawDedicated) {
-                        const parsedDedicated = JSON.parse(rawDedicated);
-                        if (Array.isArray(parsedDedicated)) {
-                            localStorage.setItem(dedicatedKey, JSON.stringify(parsedDedicated.filter((it) => !isMatchingItem(it, stream))));
-                        }
-                    }
-                } catch (e) {}
-            } else {
-                currentJson.studio = currentJson.studio.filter((entry, idx) =>
-                    !isMatchingItem(entry, stream) && idx !== itemIndex
-                );
-                persistCategoryJsonToFile(currentJson);
-
-                try {
-                    const rawCat = localStorage.getItem(CATEGORY_STORAGE_KEY);
-                    if (rawCat) {
-                        const parsedCat = JSON.parse(rawCat);
-                        if (Array.isArray(parsedCat)) {
-                            localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(parsedCat.filter((it) => !isMatchingItem(it, stream))));
-                        }
-                    }
-                } catch (e) {}
-            }
-
-            distributeVideosByTagging();
-            renderPortalStreams();
-        }
-
         function openDedicatedThumbnailPage(stream, index) {
             const activeSubhead = getActiveSubheadOrThumbId();
             const itemTitle = String((stream && stream.title) || '').trim();
@@ -1459,8 +1361,6 @@
                 return;
             }
 
-            allStreams = allStreams.slice().reverse();
-
             const filteredStreams = allStreams.filter(stream => {
                 if (!currentSearchQuery) return true;
                 const titleMatch = stream.title && stream.title.toLowerCase().includes(currentSearchQuery);
@@ -1490,17 +1390,6 @@
                 card.className = `mondrian-card portrait`;
                 card.onclick = () => openDedicatedThumbnailPage(stream, startIndex + idx);
 
-                const deleteBtn = document.createElement('button');
-                deleteBtn.type = 'button';
-                deleteBtn.className = 'mondrian-delete-btn';
-                deleteBtn.title = 'Delete Thumbnail';
-                deleteBtn.setAttribute('aria-label', 'Delete Thumbnail');
-                deleteBtn.textContent = 'x';
-                deleteBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    deleteCategoryThumbnail(stream, startIndex + idx);
-                };
-
                 let logoHtml = '';
 
                 card.innerHTML = `
@@ -1508,8 +1397,6 @@
                         ${logoHtml}
                         ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title || ''}" class="lazy-thumb" srcset="" sizes="100vw">` : '<div style="color:#888;font-size:0.80rem;">No Thumbnail</div>'}
                     </div>`;
-
-                card.appendChild(deleteBtn);
             
                 grid.appendChild(card);
 
