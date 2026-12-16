@@ -170,6 +170,23 @@
             display: block;
             border-radius: 12px;
         }
+        .mondrian-thumb video.inline-hover-video {
+            width: 100% !important;
+            height: 100% !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: fill !important;
+            object-position: center !important;
+            display: block !important;
+            border-radius: 12px !important;
+        }
+        @media(max-width: 500px) {
+            .mondrian-thumb video.inline-hover-video {
+                border-radius: 6px !important;
+                object-fit: cover !important;
+                object-position: left center !important;
+            }
+        }
         .mondrian-overlay {
             position: absolute;
             bottom: 0;
@@ -274,6 +291,7 @@
     <script src="../config.js"></script>
     <script src="storage.js"></script>
     <script src="../github-sync.js"></script>
+    <script src="../inline-preview.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             let allStreams = [];
@@ -509,6 +527,101 @@
             const nextPageBtn = document.getElementById('nextPageBtn');
             const pageJumpInput = document.getElementById('pageJumpInput');
 
+            const applyInlinePreviewFit = (videoEl, thumbBox, cardEl) => {
+                if (!videoEl || !thumbBox) return;
+                const imgEl = thumbBox.querySelector('img.lazy-thumb');
+                const boxW = thumbBox.clientWidth || (cardEl && cardEl.clientWidth) || 0;
+                const boxH = thumbBox.clientHeight || (cardEl && cardEl.clientHeight) || 0;
+                const boxRatio = (boxW > 0 && boxH > 0) ? (boxW / boxH) : 1;
+
+                let targetRatio = boxRatio;
+                if (videoEl.videoWidth && videoEl.videoHeight) {
+                    targetRatio = videoEl.videoWidth / videoEl.videoHeight;
+                } else if (imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
+                    targetRatio = imgEl.naturalWidth / imgEl.naturalHeight;
+                }
+
+                const isMobileViewport = window.innerWidth <= 500;
+                if (isMobileViewport) {
+                    videoEl.style.objectFit = 'cover';
+                    videoEl.style.objectPosition = 'left center';
+                    videoEl.style.borderRadius = '6px';
+                } else {
+                    const ratioDiff = Math.abs(targetRatio - boxRatio) / Math.max(boxRatio, 0.01);
+                    videoEl.style.objectFit = ratioDiff > 0.65 ? 'cover' : 'fill';
+                    videoEl.style.objectPosition = 'center';
+                    videoEl.style.borderRadius = '12px';
+                }
+                videoEl.style.width = '100%';
+                videoEl.style.height = '100%';
+            };
+
+            const thumbObservers = new WeakMap();
+            const thumbResizeObservers = new WeakMap();
+            const bindInlinePreviewToCard = (cardEl, thumbBox, streamItem) => {
+                if (!cardEl || !thumbBox || !streamItem) return;
+                if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.attach === 'function') {
+                    InlineVideoPreview.attach(cardEl, streamItem);
+                }
+
+                const syncInlinePreviewFit = () => {
+                    const existingVideo = thumbBox.querySelector('video.inline-hover-video');
+                    if (existingVideo) {
+                        applyInlinePreviewFit(existingVideo, thumbBox, cardEl);
+                        if (!existingVideo._thumbFitBound) {
+                            existingVideo._thumbFitBound = true;
+                            existingVideo.addEventListener('loadedmetadata', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
+                            existingVideo.addEventListener('loadeddata', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
+                            existingVideo.addEventListener('canplay', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
+                        }
+                    }
+                };
+
+                if (!thumbObservers.has(thumbBox) && typeof MutationObserver !== 'undefined') {
+                    const observer = new MutationObserver(() => syncInlinePreviewFit());
+                    observer.observe(thumbBox, { childList: true, subtree: true });
+                    thumbObservers.set(thumbBox, observer);
+                }
+
+                if (!thumbResizeObservers.has(thumbBox) && typeof ResizeObserver !== 'undefined') {
+                    const resizeObserver = new ResizeObserver(() => syncInlinePreviewFit());
+                    resizeObserver.observe(thumbBox);
+                    thumbResizeObservers.set(thumbBox, resizeObserver);
+                }
+
+                if (!cardEl._inlineFitBound) {
+                    cardEl._inlineFitBound = true;
+                    cardEl.addEventListener('mouseenter', () => {
+                        syncInlinePreviewFit();
+                        window.setTimeout(syncInlinePreviewFit, 200);
+                        window.setTimeout(syncInlinePreviewFit, 450);
+                    });
+                    cardEl.addEventListener('focusin', () => {
+                        syncInlinePreviewFit();
+                        window.setTimeout(syncInlinePreviewFit, 200);
+                        window.setTimeout(syncInlinePreviewFit, 450);
+                    });
+                }
+            };
+
+            if (!window._movietagInlinePreviewAutomationBound) {
+                window._movietagInlinePreviewAutomationBound = true;
+                const syncAllMoviePreviews = () => {
+                    grid.querySelectorAll('.mondrian-card .mondrian-thumb video.inline-hover-video').forEach((videoEl) => {
+                        const parentCard = videoEl.closest('.mondrian-card');
+                        const thumbBox = videoEl.closest('.mondrian-thumb');
+                        if (thumbBox) {
+                            applyInlinePreviewFit(videoEl, thumbBox, parentCard);
+                        }
+                    });
+                };
+
+                window.addEventListener('resize', syncAllMoviePreviews, { passive: true });
+                window.addEventListener('orientationchange', () => {
+                    window.setTimeout(syncAllMoviePreviews, 180);
+                }, { passive: true });
+            }
+
             if (matchedStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 60px;">No tagged movies found for this category.</div>`;
                 return;
@@ -605,6 +718,10 @@
                             } else {
                                 card.className = 'mondrian-card square';
                             }
+                            const activeVideo = thumbDiv.querySelector('video.inline-hover-video');
+                            if (activeVideo) {
+                                applyInlinePreviewFit(activeVideo, thumbDiv, card);
+                            }
                         };
                         thumbDiv.appendChild(img);
                     } else {
@@ -620,10 +737,19 @@
                     thumbDiv.appendChild(overlay);
 
                     card.appendChild(thumbDiv);
+                    bindInlinePreviewToCard(card, thumbDiv, stream);
                     fragment.appendChild(card);
                 });
 
                 grid.replaceChildren(fragment);
+
+                grid.querySelectorAll('.mondrian-card .mondrian-thumb video.inline-hover-video').forEach((videoEl) => {
+                    const parentCard = videoEl.closest('.mondrian-card');
+                    const thumbBox = videoEl.closest('.mondrian-thumb');
+                    if (thumbBox) {
+                        applyInlinePreviewFit(videoEl, thumbBox, parentCard);
+                    }
+                });
 
                 if (displayedStreams.length > pageSize) {
                     paginationBar.style.display = 'flex';
