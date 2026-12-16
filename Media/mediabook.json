@@ -1,0 +1,13 @@
+{
+  "trailers": [
+    {
+      "id": "sample-1",
+      "title": "Sample Stream Title",
+      "streamUrl": "",
+      "thumbnail": "https://example.com/thumb.jpg",
+      "trailerUrl": "https://example.com/short-preview.mp4",
+      "startTime": 0,
+      "enabled": true
+    }
+  ]
+}
