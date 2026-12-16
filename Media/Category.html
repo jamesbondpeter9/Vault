@@ -1011,28 +1011,25 @@
             );
             const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
 
+            // Main page thumbnail clicked -> open its dedicated subhead page
             if (!activeSubhead) {
                 const hasSubheadThumbnails =
                     pageHasCreatedSubheadThumbnails(targetSubhead) ||
                     pageHasCreatedSubheadThumbnails(thumbIdentifier);
 
-                if (hasSubheadThumbnails) {
-                    const thumbId = encodeURIComponent(targetSubhead);
-                    const baseUrl = window.location.href.split('#')[0].split('?')[0];
-                    window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
-                } else {
-                    selectedThumbnailName = thumbIdentifier;
-                    selectedSubheadTitleName = '';
-                    showTwoCardFeature = true;
-                    updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
-                }
+                const thumbId = encodeURIComponent(thumbIdentifier);
+                const baseUrl = window.location.href.split('#')[0].split('?')[0];
+                // If main page thumbnail has subhead thumbnails -> show them (feature=0); otherwise show 2-card feature (feature=1)
+                const featureFlag = hasSubheadThumbnails ? '0' : '1';
+                window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=${featureFlag}`;
                 return;
             }
 
+            // Inside subhead page -> clicking a subhead thumbnail shows 2-card feature for that subhead
             const parentThumbName = activeSubhead.split(' / ')[0] || activeSubhead;
             selectedThumbnailName = parentThumbName;
-            selectedSubheadTitleName = itemTitle;
-            showTwoCardFeature = false;
+            selectedSubheadTitleName = itemTitle || thumbIdentifier;
+            showTwoCardFeature = true;
             updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
         }
 
@@ -1159,12 +1156,12 @@
             currentPage = 1;
             closeAddThumbModal();
 
-            if (!activeSubhead) {
-                const dedicatedId = String(titleVal || newItem.id || createdAt);
-                const thumbId = encodeURIComponent(dedicatedId);
-                const baseUrl = window.location.href.split('#')[0].split('?')[0];
-                window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
-                return;
+            // When creating subhead thumbnail inside parent dedicated page -> strictly show it in parent dedicated page (hide 2-card feature)
+            if (activeSubhead) {
+                showTwoCardFeature = false;
+                const url = new URL(window.location.href);
+                url.searchParams.set('feature', '0');
+                window.history.replaceState({}, '', url.toString());
             }
 
             renderPortalStreams();
@@ -1260,7 +1257,8 @@
                 selectedSubheadTitleName = parts.length > 1 ? parts.slice(1).join(' / ') : '';
                 document.title = `Video Portal - ${resolveHeaderDisplayLabel(selectedThumbnailName, selectedSubheadTitleName)}`;
                 const hasSubheads = pageHasCreatedSubheadThumbnails(decodedId);
-                showTwoCardFeature = !hasSubheads && featureParam === '1';
+                // If main page thumbnail has subhead thumbnails -> show subhead page; if it has no subhead thumbnails -> show 2-card feature
+                showTwoCardFeature = !hasSubheads && (featureParam === '1' || featureParam === null);
                 updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
             } else {
                 selectedThumbnailName = '';
