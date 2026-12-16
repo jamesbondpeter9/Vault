@@ -395,15 +395,8 @@
                 }
 
                 let base = [];
-                const mbData = await fetchJsonFirstAvailable([
-                    './mediabook.json',
-                    '../Media/mediabook.json',
-                    '/Media/mediabook.json'
-                ]);
-                if (mbData) {
-                    base = Array.isArray(mbData)
-                        ? mbData
-                        : (Array.isArray(mbData.trailers) ? mbData.trailers : (Array.isArray(mbData.items) ? mbData.items : []));
+                if (Array.isArray(videoStreams) && videoStreams.length > 0) {
+                    base = videoStreams.filter(s => s && typeof s === 'object' && (s.trailerUrl || s.mediabookTrailerUrl || s.previewUrl || s.hoverVideoUrl || s.trailer));
                 }
 
                 if (base.length === 0) {
