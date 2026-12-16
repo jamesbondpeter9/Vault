@@ -56,44 +56,25 @@ const InlineVideoPreview = (() => {
         return handle;
     }
 
-    function resolveOpaqueMediaUrl(handle) {
+    function resolveOpaqueMediaUrl(handle, expectedId = '') {
         if (!handle || !opaqueSourceVault.has(handle)) return '';
+        if (expectedId && handle.id !== expectedId) return '';
         return opaqueSourceVault.get(handle) || '';
     }
 
-    function lockOriginalQuality(videoEl, hlsInstance) {
-        if (hlsInstance && Array.isArray(hlsInstance.levels) && hlsInstance.levels.length > 0) {
-            let originalLevelIdx = 0;
-            let bestScore = -1;
-
-            hlsInstance.levels.forEach((lvl, idx) => {
-                const width = typeof lvl.width === 'number' && lvl.width > 0 ? lvl.width : 0;
-                const height = typeof lvl.height === 'number' && lvl.height > 0 ? lvl.height : 0;
-                const bitrate = typeof lvl.bitrate === 'number' && lvl.bitrate > 0 ? lvl.bitrate : 0;
-                const area = width * height;
-                const score = area > 0 ? (area * 1000) + bitrate : bitrate;
-
-                if (score > bestScore) {
-                    bestScore = score;
-                    originalLevelIdx = idx;
-                }
-            });
-
-            try {
-                hlsInstance.startLevel = originalLevelIdx;
-                hlsInstance.loadLevel = originalLevelIdx;
-                hlsInstance.nextLevel = originalLevelIdx;
-                hlsInstance.currentLevel = originalLevelIdx;
-                hlsInstance.autoLevelCapping = originalLevelIdx;
-            } catch {}
-        }
-
-        if (videoEl) {
-            try {
-                videoEl.setAttribute('referrerpolicy', 'no-referrer');
-                videoEl.removeAttribute('src');
-            } catch {}
-        }
+    function applySecurityHardening(videoEl, tokenId) {
+        if (!videoEl) return;
+        try {
+            videoEl.setAttribute('referrerpolicy', 'no-referrer');
+            videoEl.setAttribute('crossorigin', 'anonymous');
+            videoEl.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
+            videoEl.disablePictureInPicture = true;
+            videoEl.disableRemotePlayback = true;
+            videoEl.removeAttribute('src');
+            if (tokenId) {
+                videoEl.dataset.previewToken = tokenId;
+            }
+        } catch {}
     }
 
     function isYouTubeOrIframeUrl(url) {
@@ -193,7 +174,7 @@ const InlineVideoPreview = (() => {
         activeByCard.set(card, state);
 
         state.hoverTimer = window.setTimeout(() => {
-            const mediaUrl = resolveOpaqueMediaUrl(state.sourceHandle);
+            const mediaUrl = resolveOpaqueMediaUrl(state.sourceHandle, state.sourceHandle.id);
             if (!mediaUrl || !activeByCard.has(card) || !card.matches(':hover')) {
                 stop(card);
                 return;
@@ -210,7 +191,7 @@ const InlineVideoPreview = (() => {
             video.setAttribute('referrerpolicy', 'no-referrer');
             video.preload = 'auto';
             video.className = 'inline-hover-video';
-            video.dataset.previewToken = state.sourceHandle.id;
+            applySecurityHardening(video, state.sourceHandle.id);
             video.style.cssText = [
                 'position:absolute',
                 'inset:0',
@@ -239,21 +220,21 @@ const InlineVideoPreview = (() => {
             };
 
             video.addEventListener('loadedmetadata', () => {
-                lockOriginalQuality(video, state.hls);
+                applySecurityHardening(video, state.sourceHandle.id);
                 revealVideo();
                 attemptPlay();
             });
             video.addEventListener('loadeddata', () => {
-                lockOriginalQuality(video, state.hls);
+                applySecurityHardening(video, state.sourceHandle.id);
                 revealVideo();
                 attemptPlay();
             });
             video.addEventListener('canplay', () => {
-                lockOriginalQuality(video, state.hls);
+                applySecurityHardening(video, state.sourceHandle.id);
                 revealVideo();
             }, { once: true });
             video.addEventListener('playing', () => {
-                lockOriginalQuality(video, state.hls);
+                applySecurityHardening(video, state.sourceHandle.id);
                 revealVideo();
             }, { once: true });
 
@@ -263,7 +244,7 @@ const InlineVideoPreview = (() => {
                 if (!activeByCard.has(card) || !card.matches(':hover')) return;
                 if (!HlsLib || !HlsLib.isSupported()) {
                     video.src = mediaUrl;
-                    lockOriginalQuality(video, null);
+                    applySecurityHardening(video, state.sourceHandle.id);
                     attemptPlay();
                     return;
                 }
@@ -281,13 +262,13 @@ const InlineVideoPreview = (() => {
                 const hls = new HlsLib({
                     enableWorker: true,
                     lowLatencyMode: false,
-                    capLevelToPlayerSize: false,
                     maxBufferLength: 12,
                     maxMaxBufferLength: 24,
                     backBufferLength: 10,
                     xhrSetup: (xhr) => {
                         try {
                             xhr.setRequestHeader?.('X-Requested-With', '');
+                            xhr.setRequestHeader?.('X-Preview-Session', state.sourceHandle.id);
                         } catch {}
                     }
                 });
@@ -298,21 +279,13 @@ const InlineVideoPreview = (() => {
                 let manifestRetryDone = false;
 
                 hls.on(HlsLib.Events.MANIFEST_PARSED, () => {
-                    lockOriginalQuality(video, hls);
+                    applySecurityHardening(video, state.sourceHandle.id);
                     revealVideo();
                     attemptPlay();
                 });
 
-                hls.on(HlsLib.Events.LEVEL_SWITCHING, () => {
-                    lockOriginalQuality(video, hls);
-                });
-
-                hls.on(HlsLib.Events.LEVEL_SWITCHED, () => {
-                    lockOriginalQuality(video, hls);
-                });
-
                 hls.on(HlsLib.Events.FRAG_LOADED, () => {
-                    lockOriginalQuality(video, hls);
+                    applySecurityHardening(video, state.sourceHandle.id);
                     if (video.readyState >= 2) {
                         revealVideo();
                         attemptPlay();
@@ -335,14 +308,14 @@ const InlineVideoPreview = (() => {
                                 hls.destroy();
                                 state.hls = null;
                                 video.src = mediaUrl;
-                                lockOriginalQuality(video, null);
+                                applySecurityHardening(video, state.sourceHandle.id);
                                 attemptPlay();
                             }
                         } else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
                             if (mediaRecoveries < 3) {
                                 mediaRecoveries += 1;
                                 hls.recoverMediaError();
-                                lockOriginalQuality(video, hls);
+                                applySecurityHardening(video, state.sourceHandle.id);
                                 window.setTimeout(attemptPlay, 120);
                             } else {
                                 hls.destroy();
@@ -357,7 +330,7 @@ const InlineVideoPreview = (() => {
 
                 hls.loadSource(mediaUrl);
                 hls.attachMedia(video);
-                lockOriginalQuality(video, hls);
+                applySecurityHardening(video, state.sourceHandle.id);
             };
 
             video.addEventListener('error', () => {
@@ -377,7 +350,7 @@ const InlineVideoPreview = (() => {
                     state.retryTimer = window.setTimeout(() => {
                         if (activeByCard.has(card) && card.matches(':hover') && state.hls) {
                             try { state.hls.recoverMediaError(); } catch {}
-                            lockOriginalQuality(video, state.hls);
+                            applySecurityHardening(video, state.sourceHandle.id);
                             attemptPlay();
                         }
                     }, 350);
@@ -398,14 +371,14 @@ const InlineVideoPreview = (() => {
                             attachHlsInstance(HlsLib, true);
                         } else {
                             video.src = mediaUrl;
-                            lockOriginalQuality(video, null);
+                            applySecurityHardening(video, state.sourceHandle.id);
                             attemptPlay();
                         }
                     });
                 }
             } else {
                 video.src = mediaUrl;
-                lockOriginalQuality(video, null);
+                applySecurityHardening(video, state.sourceHandle.id);
                 attemptPlay();
                 if (isHls) {
                     state.retryTimer = window.setTimeout(() => {
