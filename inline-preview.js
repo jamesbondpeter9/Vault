@@ -1,5 +1,80 @@
 const InlineVideoPreview = (() => {
     const activeByCard = new WeakMap();
+    const cardObservers = new WeakMap();
+    const videoFitState = new WeakMap();
+
+    const pageConfigs = Object.freeze({
+        'movietag.html': Object.freeze({
+            pageName: 'movietag.html',
+            gridSelector: '#tagGrid',
+            cardSelector: '.mondrian-card',
+            thumbSelector: '.mondrian-thumb',
+            videoSelector: 'video.inline-hover-video',
+            thumbImgSelector: 'img.lazy-thumb',
+            mobileBreakpoint: '(max-width: 500px)',
+            ratioDiffThreshold: 0.45,
+            mobileBorderRadius: '6px',
+            desktopBorderRadius: '12px',
+            mobileObjectPosition: 'left center',
+            desktopObjectPosition: 'center'
+        }),
+        'videotag.html': Object.freeze({
+            pageName: 'videotag.html',
+            gridSelector: '#tagGrid',
+            cardSelector: '.mondrian-card',
+            thumbSelector: '.mondrian-thumb',
+            videoSelector: 'video.inline-hover-video',
+            thumbImgSelector: 'img.lazy-thumb',
+            mobileBreakpoint: '(max-width: 500px)',
+            ratioDiffThreshold: 0.45,
+            mobileBorderRadius: '6px',
+            desktopBorderRadius: '12px',
+            mobileObjectPosition: 'left center',
+            desktopObjectPosition: 'center'
+        })
+    });
+
+    let gridObserver = null;
+    let globalListenersBound = false;
+
+    function resolvePageConfig() {
+        const pathname = String((window.location && window.location.pathname) || '').toLowerCase();
+        const href = String((window.location && window.location.href) || '').toLowerCase();
+        const titleText = String((document && document.title) || '').toLowerCase();
+        const headingNode = document && document.querySelector ? document.querySelector('#tagTitle, h1') : null;
+        const headingText = String((headingNode && headingNode.textContent) || '').toLowerCase();
+        const combinedMeta = `${titleText} ${headingText}`;
+
+        if (
+            pathname.endsWith('/media/movietag.html') ||
+            pathname.endsWith('/movietag.html') ||
+            href.includes('/media/movietag.html') ||
+            pathname.includes('movietag') ||
+            href.includes('movietag') ||
+            combinedMeta.includes('studio movies') ||
+            combinedMeta.includes('tagged movies') ||
+            combinedMeta.includes('movie') ||
+            combinedMeta.includes('studio')
+        ) {
+            return pageConfigs['movietag.html'];
+        }
+
+        if (
+            pathname.endsWith('/media/videotag.html') ||
+            pathname.endsWith('/videotag.html') ||
+            href.includes('/media/videotag.html') ||
+            pathname.includes('videotag') ||
+            href.includes('videotag') ||
+            combinedMeta.includes('model videos') ||
+            combinedMeta.includes('tagged videos') ||
+            combinedMeta.includes('video') ||
+            combinedMeta.includes('model')
+        ) {
+            return pageConfigs['videotag.html'];
+        }
+
+        return pageConfigs['movietag.html'];
+    }
 
     function isSafeMediaUrl(url) {
         if (!url || typeof url !== 'string') return false;
@@ -56,6 +131,253 @@ const InlineVideoPreview = (() => {
         } catch {}
     }
 
+    function fitVideoInThumbnail(videoEl, thumbEl, cardEl, cfg) {
+        if (!videoEl || !thumbEl) return;
+        const activeCfg = cfg || resolvePageConfig();
+
+        try {
+            const rect = thumbEl.getBoundingClientRect();
+            const boxW = rect.width || thumbEl.clientWidth || 0;
+            const boxH = rect.height || thumbEl.clientHeight || 0;
+            if (boxW <= 0 || boxH <= 0) return;
+
+            const boxRatio = boxW / Math.max(1, boxH);
+            const imgEl = thumbEl.querySelector(activeCfg.thumbImgSelector);
+            let mediaW = videoEl.videoWidth || 0;
+            let mediaH = videoEl.videoHeight || 0;
+            if ((!mediaW || !mediaH) && imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
+                mediaW = imgEl.naturalWidth;
+                mediaH = imgEl.naturalHeight;
+            }
+
+            const isMobile = Boolean(window.matchMedia && window.matchMedia(activeCfg.mobileBreakpoint).matches);
+
+            videoEl.style.position = 'absolute';
+            videoEl.style.inset = '0';
+            videoEl.style.width = '100%';
+            videoEl.style.height = '100%';
+            videoEl.style.zIndex = '2';
+            videoEl.style.background = '#000';
+            videoEl.style.pointerEvents = 'none';
+
+            if (isMobile) {
+                videoEl.style.objectFit = 'cover';
+                videoEl.style.objectPosition = activeCfg.mobileObjectPosition;
+                videoEl.style.borderRadius = activeCfg.mobileBorderRadius;
+                return;
+            }
+
+            videoEl.style.borderRadius = activeCfg.desktopBorderRadius;
+
+            if (mediaW > 0 && mediaH > 0) {
+                const mediaRatio = mediaW / mediaH;
+                const ratioDiff = Math.abs(mediaRatio - boxRatio) / Math.max(mediaRatio, boxRatio);
+                videoEl.style.objectFit = ratioDiff > activeCfg.ratioDiffThreshold ? 'fill' : 'cover';
+            } else {
+                videoEl.style.objectFit = 'cover';
+            }
+
+            if (cardEl && cardEl.classList.contains('square')) {
+                videoEl.style.objectPosition = activeCfg.desktopObjectPosition;
+            } else {
+                videoEl.style.objectPosition = activeCfg.desktopObjectPosition;
+            }
+        } catch {}
+    }
+
+    function bindVideoFitEvents(videoEl, thumbEl, cardEl, cfg) {
+        if (!videoEl || videoFitState.has(videoEl)) return;
+
+        const sync = () => fitVideoInThumbnail(videoEl, thumbEl, cardEl, cfg);
+        const onLoadedMetadata = () => sync();
+        const onLoadedData = () => sync();
+        const onCanPlay = () => sync();
+        const onPlaying = () => sync();
+        const onResize = () => sync();
+
+        videoEl.addEventListener('loadedmetadata', onLoadedMetadata);
+        videoEl.addEventListener('loadeddata', onLoadedData);
+        videoEl.addEventListener('canplay', onCanPlay, { once: true });
+        videoEl.addEventListener('playing', onPlaying, { once: true });
+        videoEl.addEventListener('resize', onResize);
+
+        videoFitState.set(videoEl, {
+            sync,
+            cleanup: () => {
+                videoEl.removeEventListener('loadedmetadata', onLoadedMetadata);
+                videoEl.removeEventListener('loadeddata', onLoadedData);
+                videoEl.removeEventListener('canplay', onCanPlay);
+                videoEl.removeEventListener('playing', onPlaying);
+                videoEl.removeEventListener('resize', onResize);
+            }
+        });
+
+        sync();
+        window.requestAnimationFrame(sync);
+    }
+
+    function unbindVideoFitEvents(videoEl) {
+        const state = videoFitState.get(videoEl);
+        if (!state) return;
+        if (typeof state.cleanup === 'function') {
+            try { state.cleanup(); } catch {}
+        }
+        videoFitState.delete(videoEl);
+    }
+
+    function cleanupCardAutomation(cardEl) {
+        const existing = cardObservers.get(cardEl);
+        if (!existing) return;
+        if (existing.resizeObserver) {
+            try { existing.resizeObserver.disconnect(); } catch {}
+        }
+        if (existing.thumbObserver) {
+            try { existing.thumbObserver.disconnect(); } catch {}
+        }
+        if (existing.cleanupTimers) {
+            try { existing.cleanupTimers(); } catch {}
+        }
+        cardObservers.delete(cardEl);
+    }
+
+    function bindCardThumbnailAutomation(cardEl, cfg) {
+        if (!cardEl) return;
+        const activeCfg = cfg || resolvePageConfig();
+        const thumbEl = cardEl.querySelector(activeCfg.thumbSelector);
+        if (!thumbEl) return;
+
+        cleanupCardAutomation(cardEl);
+
+        const syncVideos = () => {
+            const videos = thumbEl.querySelectorAll(activeCfg.videoSelector);
+            videos.forEach((vid) => {
+                bindVideoFitEvents(vid, thumbEl, cardEl, activeCfg);
+                fitVideoInThumbnail(vid, thumbEl, cardEl, activeCfg);
+            });
+        };
+
+        let resizeObserver = null;
+        if (typeof ResizeObserver !== 'undefined') {
+            resizeObserver = new ResizeObserver(() => {
+                syncVideos();
+            });
+            resizeObserver.observe(thumbEl);
+        }
+
+        let thumbObserver = null;
+        if (typeof MutationObserver !== 'undefined') {
+            thumbObserver = new MutationObserver((mutations) => {
+                for (const mutation of mutations) {
+                    for (const added of mutation.addedNodes) {
+                        if (
+                            added &&
+                            added.nodeType === 1 &&
+                            added.tagName === 'VIDEO' &&
+                            added.matches(activeCfg.videoSelector)
+                        ) {
+                            bindVideoFitEvents(added, thumbEl, cardEl, activeCfg);
+                            fitVideoInThumbnail(added, thumbEl, cardEl, activeCfg);
+                        }
+                    }
+                    for (const removed of mutation.removedNodes) {
+                        if (removed) {
+                            unbindVideoFitEvents(removed);
+                        }
+                    }
+                }
+            });
+            thumbObserver.observe(thumbEl, { childList: true });
+        }
+
+        const timers = [];
+        const scheduleBurstSync = () => {
+            syncVideos();
+            timers.push(window.setTimeout(syncVideos, 190));
+            timers.push(window.setTimeout(syncVideos, 340));
+            timers.push(window.setTimeout(syncVideos, 750));
+        };
+
+        cardEl.addEventListener('mouseenter', scheduleBurstSync);
+        cardEl.addEventListener('focusin', scheduleBurstSync);
+
+        cardObservers.set(cardEl, {
+            resizeObserver,
+            thumbObserver,
+            cleanupTimers: () => {
+                while (timers.length > 0) {
+                    const id = timers.pop();
+                    window.clearTimeout(id);
+                }
+                cardEl.removeEventListener('mouseenter', scheduleBurstSync);
+                cardEl.removeEventListener('focusin', scheduleBurstSync);
+            }
+        });
+
+        syncVideos();
+    }
+
+    function adjustAllThumbnails(cfg) {
+        const activeCfg = cfg || resolvePageConfig();
+        const gridEl = document.querySelector(activeCfg.gridSelector);
+        const scope = gridEl || document;
+        const cards = scope.querySelectorAll(activeCfg.cardSelector);
+        cards.forEach((cardEl) => {
+            const thumbEl = cardEl.querySelector(activeCfg.thumbSelector);
+            if (!thumbEl) return;
+            thumbEl.querySelectorAll(activeCfg.videoSelector).forEach((vid) => {
+                bindVideoFitEvents(vid, thumbEl, cardEl, activeCfg);
+                fitVideoInThumbnail(vid, thumbEl, cardEl, activeCfg);
+            });
+        });
+    }
+
+    function ensureAutomationInitialized() {
+        const cfg = resolvePageConfig();
+        adjustAllThumbnails(cfg);
+
+        const gridEl = document.querySelector(cfg.gridSelector);
+        if (gridEl && typeof MutationObserver !== 'undefined') {
+            if (gridObserver) {
+                try { gridObserver.disconnect(); } catch {}
+            }
+            gridObserver = new MutationObserver((mutations) => {
+                for (const mutation of mutations) {
+                    for (const added of mutation.addedNodes) {
+                        if (added && added.nodeType === 1) {
+                            if (added.matches && added.matches(cfg.cardSelector)) {
+                                bindCardThumbnailAutomation(added, cfg);
+                            } else if (added.querySelectorAll) {
+                                added.querySelectorAll(cfg.cardSelector).forEach((nestedCard) => {
+                                    bindCardThumbnailAutomation(nestedCard, cfg);
+                                });
+                            }
+                        }
+                    }
+                    for (const removed of mutation.removedNodes) {
+                        if (removed && removed.nodeType === 1) {
+                            if (removed.matches && removed.matches(cfg.cardSelector)) {
+                                cleanupCardAutomation(removed);
+                            } else if (removed.querySelectorAll) {
+                                removed.querySelectorAll(cfg.cardSelector).forEach((nestedCard) => {
+                                    cleanupCardAutomation(nestedCard);
+                                });
+                            }
+                        }
+                    }
+                }
+            });
+            gridObserver.observe(gridEl, { childList: true, subtree: true });
+        }
+
+        if (!globalListenersBound) {
+            globalListenersBound = true;
+            window.addEventListener('resize', () => adjustAllThumbnails(resolvePageConfig()), { passive: true });
+            window.addEventListener('orientationchange', () => {
+                window.setTimeout(() => adjustAllThumbnails(resolvePageConfig()), 180);
+            }, { passive: true });
+        }
+    }
+
     function loadHlsLibraryFallback(onReady) {
         if (window.Hls) {
             onReady(window.Hls);
@@ -97,6 +419,7 @@ const InlineVideoPreview = (() => {
 
         if (entry.mediaEl) {
             try {
+                unbindVideoFitEvents(entry.mediaEl);
                 if (entry.mediaEl.tagName === 'VIDEO') {
                     entry.mediaEl.pause();
                     entry.mediaEl.removeAttribute('src');
@@ -135,6 +458,7 @@ const InlineVideoPreview = (() => {
                 return;
             }
 
+            const activeCfg = resolvePageConfig();
             const video = document.createElement('video');
             video.muted = true;
             video.defaultMuted = true;
@@ -158,10 +482,12 @@ const InlineVideoPreview = (() => {
             ].join(';');
 
             state.mediaEl = video;
+            bindVideoFitEvents(video, thumb, card, activeCfg);
 
             const revealVideo = () => {
                 const img = thumb.querySelector('img.lazy-thumb');
                 if (img) img.style.opacity = '0';
+                fitVideoInThumbnail(video, thumb, card, activeCfg);
             };
 
             const attemptPlay = () => {
@@ -321,12 +647,16 @@ const InlineVideoPreview = (() => {
             }
 
             thumb.appendChild(video);
+            fitVideoInThumbnail(video, thumb, card, activeCfg);
         }, 180);
     }
 
     function attach(card, stream) {
         if (!card || !stream || card._inlinePreviewBound) return;
         card._inlinePreviewBound = true;
+
+        ensureAutomationInitialized();
+        bindCardThumbnailAutomation(card, resolvePageConfig());
 
         card.addEventListener('mouseenter', () => start(card, stream));
         card.addEventListener('mouseleave', () => stop(card));
