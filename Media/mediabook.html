@@ -1,6 +1,25 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <!-- Origin & Referrer Security Guard -->
+    <meta name="referrer" content="no-referrer">
+    <script>
+        (function () {
+            try {
+                if (window.top !== window.self) {
+                    window.top.location = window.location.href;
+                }
+            } catch (e) {
+                try {
+                    document.documentElement.innerHTML = '';
+                } catch (err) {}
+            }
+            const allowedOrigins = [window.location.origin, 'null'];
+            if (window.location.origin && !allowedOrigins.includes(window.location.origin)) {
+                throw new Error('Blocked unauthorized origin.');
+            }
+        })();
+    </script>
     <!-- Authentication Guard -->
     <script>
         if (sessionStorage.getItem('portal_authenticated') !== 'true') {
@@ -200,7 +219,7 @@
             <div class="mb-panel">
                 <h2 style="font-size: 1.15rem; font-weight: 800; margin-bottom: 14px;">Hover Boundary Test</h2>
                 <div class="mb-preview-box" id="mbTestBox">
-                    <img id="mbTestImg" src="" alt="Thumbnail">
+                    <img id="mbTestImg" src="" alt="Thumbnail" referrerpolicy="no-referrer">
                 </div>
             </div>
         </div>
@@ -229,7 +248,7 @@
             async function loadInitial() {
                 let base = [];
                 try {
-                    const res = await fetch('./mediabook.json?t=' + Date.now(), { cache: 'no-store' });
+                    const res = await fetch('./mediabook.json?t=' + Date.now(), { cache: 'no-store', referrerPolicy: 'no-referrer' });
                     if (res && res.ok) {
                         const data = await res.json();
                         base = Array.isArray(data) ? data : (Array.isArray(data.trailers) ? data.trailers : []);
@@ -299,6 +318,7 @@
 
             const testBox = document.getElementById('mbTestBox');
             const testImg = document.getElementById('mbTestImg');
+            testImg.referrerPolicy = 'no-referrer';
             let previewVideo = null;
 
             function stopTestVideo() {
@@ -319,6 +339,7 @@
                 if (!url) return;
                 stopTestVideo();
                 const v = document.createElement('video');
+                v.referrerPolicy = 'no-referrer';
                 v.src = url;
                 v.muted = true;
                 v.loop = true;
@@ -337,6 +358,7 @@
             testBox.addEventListener('mouseleave', stopTestVideo);
 
             document.getElementById('mbThumb').addEventListener('input', (e) => {
+                testImg.referrerPolicy = 'no-referrer';
                 testImg.src = e.target.value.trim();
             });
 
