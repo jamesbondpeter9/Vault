@@ -1,24 +1,10 @@
 {
   "studio": [
     {
-      "id": "1797394420700_iwfhla",
-      "title": "JaxSlayher",
-      "thumbnail": "https://i.postimg.cc/9frs5Ng0/4.png",
-      "createdAt": 1797394420700,
-      "subhead": []
-    },
-    {
       "id": "1797394571052_pv3plr",
       "title": "Lexington Steel",
       "thumbnail": "https://i.postimg.cc/QMwwXkv3/5.png",
       "createdAt": 1797394571052,
-      "subhead": []
-    },
-    {
-      "id": "1797395147800_dple8t",
-      "title": "Dogfart",
-      "thumbnail": "https://i.postimg.cc/151g8kDT/6.jpg",
-      "createdAt": 1797395147800,
       "subhead": []
     }
   ]
