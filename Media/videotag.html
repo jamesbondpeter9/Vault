@@ -170,6 +170,23 @@
             display: block;
             border-radius: 12px;
         }
+        .mondrian-thumb video.inline-hover-video {
+            width: 100% !important;
+            height: 100% !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: fill !important;
+            object-position: center !important;
+            display: block !important;
+            border-radius: 12px !important;
+        }
+        @media(max-width: 500px) {
+            .mondrian-thumb video.inline-hover-video {
+                border-radius: 6px !important;
+                object-fit: cover !important;
+                object-position: left center !important;
+            }
+        }
         .mondrian-overlay {
             position: absolute;
             bottom: 0;
@@ -506,62 +523,32 @@
             const pageJumpInput = document.getElementById('pageJumpInput');
 
             const applyInlinePreviewFit = (videoEl, thumbBox, cardEl) => {
-                if (typeof InlineVideoPreviewThumbnailAutomation !== 'undefined' && typeof InlineVideoPreviewThumbnailAutomation.fitVideoInThumbnail === 'function') {
-                    InlineVideoPreviewThumbnailAutomation.fitVideoInThumbnail(videoEl, thumbBox, cardEl);
-                    return;
-                }
                 if (!videoEl || !thumbBox) return;
-                const boxRect = thumbBox.getBoundingClientRect();
-                const boxW = boxRect.width || thumbBox.clientWidth || 1;
-                const boxH = boxRect.height || thumbBox.clientHeight || 1;
-                const boxRatio = boxW / Math.max(1, boxH);
-
                 const imgEl = thumbBox.querySelector('img.lazy-thumb');
-                let mediaW = videoEl.videoWidth || 0;
-                let mediaH = videoEl.videoHeight || 0;
-                if ((!mediaW || !mediaH) && imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
-                    mediaW = imgEl.naturalWidth;
-                    mediaH = imgEl.naturalHeight;
+                const boxW = thumbBox.clientWidth || (cardEl && cardEl.clientWidth) || 0;
+                const boxH = thumbBox.clientHeight || (cardEl && cardEl.clientHeight) || 0;
+                const boxRatio = (boxW > 0 && boxH > 0) ? (boxW / boxH) : 1;
+
+                let targetRatio = boxRatio;
+                if (videoEl.videoWidth && videoEl.videoHeight) {
+                    targetRatio = videoEl.videoWidth / videoEl.videoHeight;
+                } else if (imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
+                    targetRatio = imgEl.naturalWidth / imgEl.naturalHeight;
                 }
 
-                const isMobile = window.matchMedia && window.matchMedia('(max-width: 500px)').matches;
-                videoEl.style.position = 'absolute';
-                videoEl.style.inset = '0';
-                videoEl.style.zIndex = '2';
-                videoEl.style.background = '#000';
-                videoEl.style.pointerEvents = 'none';
-
-                if (isMobile) {
+                const isMobileViewport = window.innerWidth <= 500;
+                if (isMobileViewport) {
                     videoEl.style.objectFit = 'cover';
                     videoEl.style.objectPosition = 'left center';
                     videoEl.style.borderRadius = '6px';
-                    videoEl.style.width = '100%';
-                    videoEl.style.height = '100%';
-                    return;
+                } else {
+                    const ratioDiff = Math.abs(targetRatio - boxRatio) / Math.max(boxRatio, 0.01);
+                    videoEl.style.objectFit = ratioDiff > 0.65 ? 'cover' : 'fill';
+                    videoEl.style.objectPosition = 'center';
+                    videoEl.style.borderRadius = '12px';
                 }
-
-                videoEl.style.borderRadius = '12px';
                 videoEl.style.width = '100%';
                 videoEl.style.height = '100%';
-
-                if (mediaW > 0 && mediaH > 0 && boxW > 0 && boxH > 0) {
-                    const mediaRatio = mediaW / mediaH;
-                    const ratioDiff = Math.abs(mediaRatio - boxRatio) / Math.max(mediaRatio, boxRatio);
-                    if (ratioDiff > 0.45) {
-                        videoEl.style.objectFit = 'fill';
-                        videoEl.style.objectPosition = 'center';
-                    } else {
-                        videoEl.style.objectFit = 'cover';
-                        videoEl.style.objectPosition = 'center';
-                    }
-                } else {
-                    videoEl.style.objectFit = 'cover';
-                    videoEl.style.objectPosition = 'center';
-                }
-
-                if (cardEl && cardEl.classList.contains('square')) {
-                    videoEl.style.objectPosition = 'center';
-                }
             };
 
             const thumbObservers = new WeakMap();
@@ -571,52 +558,28 @@
                 if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.attach === 'function') {
                     InlineVideoPreview.attach(cardEl, streamItem);
                 }
-                if (typeof InlineVideoPreviewThumbnailAutomation !== 'undefined' && typeof InlineVideoPreviewThumbnailAutomation.bindCardAutomation === 'function') {
-                    InlineVideoPreviewThumbnailAutomation.bindCardAutomation(cardEl);
-                }
 
-                const syncFit = () => {
-                    const activeVideo = thumbBox.querySelector('video.inline-hover-video');
-                    if (activeVideo) {
-                        applyInlinePreviewFit(activeVideo, thumbBox, cardEl);
+                const syncInlinePreviewFit = () => {
+                    const existingVideo = thumbBox.querySelector('video.inline-hover-video');
+                    if (existingVideo) {
+                        applyInlinePreviewFit(existingVideo, thumbBox, cardEl);
+                        if (!existingVideo._thumbFitBound) {
+                            existingVideo._thumbFitBound = true;
+                            existingVideo.addEventListener('loadedmetadata', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
+                            existingVideo.addEventListener('loadeddata', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
+                            existingVideo.addEventListener('canplay', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
+                        }
                     }
                 };
 
-                const attachVideoAutoFit = (videoNode) => {
-                    if (!videoNode || videoNode._autoFitBound) return;
-                    videoNode._autoFitBound = true;
-                    applyInlinePreviewFit(videoNode, thumbBox, cardEl);
-                    videoNode.addEventListener('loadedmetadata', syncFit);
-                    videoNode.addEventListener('loadeddata', syncFit);
-                    videoNode.addEventListener('canplay', syncFit, { once: true });
-                    videoNode.addEventListener('playing', syncFit, { once: true });
-                    videoNode.addEventListener('resize', syncFit);
-                };
-
-                if (!thumbObservers.has(thumbBox)) {
-                    const observer = new MutationObserver((mutations) => {
-                        for (const mutation of mutations) {
-                            for (const addedNode of mutation.addedNodes) {
-                                if (
-                                    addedNode &&
-                                    addedNode.nodeType === 1 &&
-                                    addedNode.tagName === 'VIDEO' &&
-                                    addedNode.classList.contains('inline-hover-video')
-                                ) {
-                                    attachVideoAutoFit(addedNode);
-                                    window.requestAnimationFrame(syncFit);
-                                }
-                            }
-                        }
-                    });
-                    observer.observe(thumbBox, { childList: true });
+                if (!thumbObservers.has(thumbBox) && typeof MutationObserver !== 'undefined') {
+                    const observer = new MutationObserver(() => syncInlinePreviewFit());
+                    observer.observe(thumbBox, { childList: true, subtree: true });
                     thumbObservers.set(thumbBox, observer);
                 }
 
-                if (typeof ResizeObserver !== 'undefined' && !thumbResizeObservers.has(thumbBox)) {
-                    const resizeObserver = new ResizeObserver(() => {
-                        syncFit();
-                    });
+                if (!thumbResizeObservers.has(thumbBox) && typeof ResizeObserver !== 'undefined') {
+                    const resizeObserver = new ResizeObserver(() => syncInlinePreviewFit());
                     resizeObserver.observe(thumbBox);
                     thumbResizeObservers.set(thumbBox, resizeObserver);
                 }
@@ -624,37 +587,34 @@
                 if (!cardEl._inlineFitBound) {
                     cardEl._inlineFitBound = true;
                     cardEl.addEventListener('mouseenter', () => {
-                        syncFit();
-                        window.setTimeout(syncFit, 220);
-                        window.setTimeout(syncFit, 650);
+                        syncInlinePreviewFit();
+                        window.setTimeout(syncInlinePreviewFit, 200);
+                        window.setTimeout(syncInlinePreviewFit, 450);
                     });
                     cardEl.addEventListener('focusin', () => {
-                        syncFit();
-                        window.setTimeout(syncFit, 220);
-                        window.setTimeout(syncFit, 650);
+                        syncInlinePreviewFit();
+                        window.setTimeout(syncInlinePreviewFit, 200);
+                        window.setTimeout(syncInlinePreviewFit, 450);
                     });
                 }
             };
 
-            if (!window._inlinePreviewAutoAdjustBound) {
-                window._inlinePreviewAutoAdjustBound = true;
-                const adjustAllVisiblePreviews = () => {
-                    grid.querySelectorAll('.mondrian-card').forEach((cardEl) => {
-                        const thumbBox = cardEl.querySelector('.mondrian-thumb');
-                        const activeVideo = thumbBox ? thumbBox.querySelector('video.inline-hover-video') : null;
-                        if (thumbBox && activeVideo) {
-                            applyInlinePreviewFit(activeVideo, thumbBox, cardEl);
+            if (!window._videotagInlinePreviewAutomationBound) {
+                window._videotagInlinePreviewAutomationBound = true;
+                const syncAllTagPreviews = () => {
+                    grid.querySelectorAll('.mondrian-card .mondrian-thumb video.inline-hover-video').forEach((videoEl) => {
+                        const parentCard = videoEl.closest('.mondrian-card');
+                        const thumbBox = videoEl.closest('.mondrian-thumb');
+                        if (thumbBox) {
+                            applyInlinePreviewFit(videoEl, thumbBox, parentCard);
                         }
                     });
                 };
-                window.addEventListener('resize', adjustAllVisiblePreviews, { passive: true });
-                window.addEventListener('orientationchange', () => {
-                    window.setTimeout(adjustAllVisiblePreviews, 180);
-                }, { passive: true });
-            }
 
-            if (typeof InlineVideoPreviewThumbnailAutomation !== 'undefined' && typeof InlineVideoPreviewThumbnailAutomation.init === 'function') {
-                InlineVideoPreviewThumbnailAutomation.init('videotag.html');
+                window.addEventListener('resize', syncAllTagPreviews, { passive: true });
+                window.addEventListener('orientationchange', () => {
+                    window.setTimeout(syncAllTagPreviews, 180);
+                }, { passive: true });
             }
 
             if (matchedStreams.length === 0) {
@@ -778,9 +738,13 @@
 
                 grid.replaceChildren(fragment);
 
-                if (typeof InlineVideoPreviewThumbnailAutomation !== 'undefined' && typeof InlineVideoPreviewThumbnailAutomation.adjustAll === 'function') {
-                    InlineVideoPreviewThumbnailAutomation.adjustAll();
-                }
+                grid.querySelectorAll('.mondrian-card .mondrian-thumb video.inline-hover-video').forEach((videoEl) => {
+                    const parentCard = videoEl.closest('.mondrian-card');
+                    const thumbBox = videoEl.closest('.mondrian-thumb');
+                    if (thumbBox) {
+                        applyInlinePreviewFit(videoEl, thumbBox, parentCard);
+                    }
+                });
 
                 if (displayedStreams.length > pageSize) {
                     paginationBar.style.display = 'flex';
