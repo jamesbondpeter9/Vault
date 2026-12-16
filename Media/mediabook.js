@@ -1,6 +1,18 @@
 (function () {
     if (window.MediaBookHoverEngine) return;
 
+    // Origin & Referrer Security Guard
+    try {
+        if (window.top !== window.self) {
+            window.top.location = window.location.href;
+        }
+    } catch (e) {}
+
+    const allowedOrigins = [window.location.origin, 'null'];
+    if (window.location.origin && !allowedOrigins.includes(window.location.origin)) {
+        return;
+    }
+
     const CACHE_KEY = 'video_portal_mediabook_cache_v1';
     const OVERRIDE_KEY = 'video_portal_mediabook_overrides_v1';
 
@@ -82,7 +94,7 @@
 
             for (const url of getJsonCandidates()) {
                 try {
-                    const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+                    const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer' });
                     if (res && res.ok) {
                         const data = await res.json();
                         const list = Array.isArray(data)
@@ -212,36 +224,74 @@
 
         const video = document.createElement('video');
         video.className = 'mediabook-hover-video';
+        video.referrerPolicy = 'no-referrer';
         video.muted = true;
         video.defaultMuted = true;
         video.loop = true;
         video.playsInline = true;
         video.setAttribute('playsinline', '');
         video.setAttribute('webkit-playsinline', '');
-        video.preload = 'metadata';
+        video.preload = 'auto';
 
         if (img && (img.currentSrc || img.src)) {
             video.poster = img.currentSrc || img.src;
         }
 
-        video.addEventListener('loadedmetadata', () => {
-            if (trailer.startTime > 0 && Number.isFinite(video.duration)) {
-                try {
-                    video.currentTime = Math.min(trailer.startTime, Math.max(0, video.duration - 0.5));
-                } catch (e) {}
-            }
-        }, { once: true });
+        let hasRevealed = false;
+        let pendingSeekTarget = null;
 
         const revealAndPlay = () => {
-            if (activeVideo !== video || !thumb.isConnected) return;
-            thumb.classList.add('mediabook-playing');
+            if (hasRevealed || activeVideo !== video || !thumb.isConnected) return;
+            hasRevealed = true;
             const playPromise = video.play();
-            if (playPromise && typeof playPromise.catch === 'function') {
-                playPromise.catch(() => {});
+            if (playPromise && typeof playPromise.then === 'function') {
+                playPromise.then(() => {
+                    if (activeVideo === video && thumb.isConnected) {
+                        thumb.classList.add('mediabook-playing');
+                    }
+                }).catch(() => {
+                    if (activeVideo === video && thumb.isConnected) {
+                        thumb.classList.add('mediabook-playing');
+                    }
+                });
+            } else {
+                thumb.classList.add('mediabook-playing');
             }
         };
 
-        video.addEventListener('canplay', revealAndPlay, { once: true });
+        video.addEventListener('loadedmetadata', () => {
+            if (trailer.startTime > 0 && Number.isFinite(video.duration)) {
+                const targetTime = Math.min(trailer.startTime, Math.max(0, video.duration - 0.5));
+                if (targetTime > 0) {
+                    pendingSeekTarget = targetTime;
+                    try {
+                        video.currentTime = targetTime;
+                    } catch (e) {
+                        pendingSeekTarget = null;
+                    }
+                }
+            }
+        }, { once: true });
+
+        video.addEventListener('seeked', () => {
+            pendingSeekTarget = null;
+            if (video.readyState >= 3) {
+                revealAndPlay();
+            }
+        });
+
+        video.addEventListener('canplaythrough', () => {
+            if (pendingSeekTarget === null) {
+                revealAndPlay();
+            }
+        }, { once: true });
+
+        video.addEventListener('canplay', () => {
+            if (pendingSeekTarget === null && video.readyState >= 3) {
+                revealAndPlay();
+            }
+        }, { once: true });
+
         video.addEventListener('error', () => {
             if (activeVideo === video) {
                 stopActivePreview();
