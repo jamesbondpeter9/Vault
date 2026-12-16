@@ -16,12 +16,15 @@
     const CACHE_KEY = 'video_portal_mediabook_cache_v1';
     const OVERRIDE_KEY = 'video_portal_mediabook_overrides_v1';
     const REFERRER_POLICIES = ['no-referrer', 'origin', 'strict-origin-when-cross-origin', ''];
+    const HLS_CDN_URL = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
 
     let trailersByKey = new Map();
     let videoStreams = [];
     let blockedTrailerUrls = new Set();
     let activeCard = null;
     let activeVideo = null;
+    let activeHls = null;
+    let hlsScriptPromise = null;
     let hoverTimer = null;
     let isLoaded = false;
     let loadPromise = null;
@@ -57,9 +60,15 @@
         }
     }
 
+    function isHlsStreamUrl(url) {
+        const clean = String(url || '').trim().toLowerCase().split('?')[0].split('#')[0];
+        return clean.endsWith('.m3u8') || clean.includes('.m3u8');
+    }
+
     function looksLikeUnsupportedPageUrl(url) {
         const lower = String(url || '').trim().toLowerCase();
         if (!lower) return true;
+        if (isHlsStreamUrl(lower)) return false;
         return (
             lower.includes('youtube.com/watch') ||
             lower.includes('youtube.com/shorts') ||
@@ -67,6 +76,34 @@
             lower.includes('vimeo.com/') ||
             lower.includes('drive.google.com/file/')
         );
+    }
+
+    function ensureHlsLibrary() {
+        if (window.Hls) return Promise.resolve(window.Hls);
+        if (hlsScriptPromise) return hlsScriptPromise;
+
+        hlsScriptPromise = new Promise((resolve) => {
+            try {
+                const existing = document.querySelector('script[data-mediabook-hls="1"]');
+                if (existing) {
+                    existing.addEventListener('load', () => resolve(window.Hls || null), { once: true });
+                    existing.addEventListener('error', () => resolve(null), { once: true });
+                    return;
+                }
+                const script = document.createElement('script');
+                script.src = HLS_CDN_URL;
+                script.async = true;
+                script.referrerPolicy = 'no-referrer';
+                script.dataset.mediabookHls = '1';
+                script.onload = () => resolve(window.Hls || null);
+                script.onerror = () => resolve(null);
+                document.head.appendChild(script);
+            } catch (e) {
+                resolve(null);
+            }
+        });
+
+        return hlsScriptPromise;
     }
 
     function getCandidatesFor(filename) {
@@ -313,11 +350,23 @@
         document.head.appendChild(style);
     }
 
+    function destroyActiveHls() {
+        if (activeHls) {
+            try {
+                activeHls.stopLoad();
+                activeHls.detachMedia();
+                activeHls.destroy();
+            } catch (e) {}
+            activeHls = null;
+        }
+    }
+
     function stopActivePreview() {
         if (hoverTimer !== null) {
             clearTimeout(hoverTimer);
             hoverTimer = null;
         }
+        destroyActiveHls();
         if (activeVideo) {
             try {
                 activeVideo.pause();
@@ -352,7 +401,7 @@
         if (!trailer || !trailer.trailerUrl) return;
 
         if (looksLikeUnsupportedPageUrl(trailer.trailerUrl)) {
-            console.warn('MediaBookHoverEngine: HTML5 <video> requires a direct video file (.mp4/.webm), not a watch/share page URL:', trailer.trailerUrl);
+            console.warn('MediaBookHoverEngine: HTML5 <video> requires a direct video file (.mp4/.webm/.m3u8), not a watch/share page URL:', trailer.trailerUrl);
             return;
         }
 
@@ -392,12 +441,24 @@
             }
         };
 
-        const applyPolicyAndLoad = () => {
+        const handleSourceFailure = () => {
+            if (activeVideo !== video) return;
+            policyIndex += 1;
+            if (policyIndex < REFERRER_POLICIES.length) {
+                applyPolicyAndLoad();
+            } else {
+                blockedTrailerUrls.add(normalizedUrl);
+                stopActivePreview();
+            }
+        };
+
+        const applyPolicyAndLoad = async () => {
             if (activeVideo !== video || !thumb.isConnected) return;
             hasRevealed = false;
             pendingSeekTarget = null;
             hasSeekedOnce = false;
             thumb.classList.remove('mediabook-playing');
+            destroyActiveHls();
 
             const policy = REFERRER_POLICIES[policyIndex];
             if (policy) {
@@ -410,13 +471,45 @@
                 video.pause();
                 video.removeAttribute('src');
                 video.load();
+
+                if (isHlsStreamUrl(trailer.trailerUrl)) {
+                    const canPlayNativeHls = Boolean(
+                        video.canPlayType('application/vnd.apple.mpegurl') ||
+                        video.canPlayType('application/x-mpegURL')
+                    );
+                    const HlsLib = !canPlayNativeHls ? await ensureHlsLibrary() : null;
+                    if (activeVideo !== video || !thumb.isConnected) return;
+
+                    if (HlsLib && HlsLib.isSupported()) {
+                        const hls = new HlsLib({
+                            enableWorker: true,
+                            lowLatencyMode: false,
+                            startPosition: trailer.startTime > 0 ? trailer.startTime : -1,
+                            xhrSetup: (xhr) => {
+                                try {
+                                    if (policy === 'origin' && window.location.origin && window.location.origin !== 'null') {
+                                        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                                    }
+                                } catch (e) {}
+                            }
+                        });
+                        activeHls = hls;
+                        hls.on(HlsLib.Events.ERROR, (_event, data) => {
+                            if (activeVideo !== video) return;
+                            if (data && data.fatal) {
+                                handleSourceFailure();
+                            }
+                        });
+                        hls.loadSource(trailer.trailerUrl);
+                        hls.attachMedia(video);
+                        return;
+                    }
+                }
+
                 video.src = trailer.trailerUrl;
                 video.load();
             } catch (e) {
-                if (activeVideo === video) {
-                    blockedTrailerUrls.add(normalizedUrl);
-                    stopActivePreview();
-                }
+                handleSourceFailure();
             }
         };
 
@@ -463,21 +556,14 @@
         });
 
         video.addEventListener('error', () => {
-            if (activeVideo !== video) return;
-            policyIndex += 1;
-            if (policyIndex < REFERRER_POLICIES.length) {
-                applyPolicyAndLoad();
-            } else {
-                blockedTrailerUrls.add(normalizedUrl);
-                stopActivePreview();
-            }
+            handleSourceFailure();
         });
 
         thumb.appendChild(video);
         activeCard = card;
         activeVideo = video;
 
-        applyPolicyAndLoad();
+        await applyPolicyAndLoad();
     }
 
     function bindCard(card) {
