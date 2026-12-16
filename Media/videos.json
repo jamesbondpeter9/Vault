@@ -112,6 +112,21 @@
             ],
             "type": "stream",
             "createdAt": 1797444387460
+        },
+        {
+            "title": "Getaway-Episode-3",
+            "url": "https://tr-689-ds-80.hqcollect.is/hmp4/31565/DigitalPlayground%202024-01-15%20Gabbie%20Carter.mp4/index.m3u8",
+            "trailerUrl": "https://prog-public-ht.project1content.com/be9/c63/3ef/884/48f/9b9/923/961/a9f/667/a3/mediabook/mediabook_320p.mp4",
+            "thumbnail": "https://i.postimg.cc/wBYHbc2n/24.jpg",
+            "models": [
+                "Gabbie Carter"
+            ],
+            "studios": [
+                "Video",
+                "DigitalPlayground"
+            ],
+            "type": "stream",
+            "createdAt": 1797447755022
         }
     ]
 }
