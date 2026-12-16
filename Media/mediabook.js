@@ -57,6 +57,18 @@
         }
     }
 
+    function looksLikeUnsupportedPageUrl(url) {
+        const lower = String(url || '').trim().toLowerCase();
+        if (!lower) return true;
+        return (
+            lower.includes('youtube.com/watch') ||
+            lower.includes('youtube.com/shorts') ||
+            lower.includes('youtu.be/') ||
+            lower.includes('vimeo.com/') ||
+            lower.includes('drive.google.com/file/')
+        );
+    }
+
     function getCandidatesFor(filename) {
         const candidates = [];
         const pathname = window.location.pathname || '';
@@ -203,9 +215,9 @@
         }
     }
 
-    async function ensureLoaded() {
-        if (isLoaded) return trailersByKey;
-        if (loadPromise) return loadPromise;
+    async function ensureLoaded(forceReload = false) {
+        if (isLoaded && !forceReload) return trailersByKey;
+        if (loadPromise && !forceReload) return loadPromise;
 
         loadPromise = (async () => {
             videoStreams = await fetchJsonList(getVideosJsonCandidates(), ['streams', 'videos', 'items']);
@@ -234,6 +246,7 @@
             const merged = fileEntries.concat(loadOverrides());
             trailersByKey = indexEntries(merged, videoStreams);
             isLoaded = true;
+            loadPromise = null;
             return trailersByKey;
         })();
 
@@ -326,7 +339,7 @@
     }
 
     async function startPreviewForCard(card) {
-        await ensureLoaded();
+        await ensureLoaded(trailersByKey.size === 0);
         if (!card || !card.isConnected) return;
 
         const thumb = card.classList && card.classList.contains('mondrian-thumb')
@@ -337,6 +350,11 @@
         const img = thumb.querySelector('img');
         const trailer = findTrailerForCard(card, img);
         if (!trailer || !trailer.trailerUrl) return;
+
+        if (looksLikeUnsupportedPageUrl(trailer.trailerUrl)) {
+            console.warn('MediaBookHoverEngine: HTML5 <video> requires a direct video file (.mp4/.webm), not a watch/share page URL:', trailer.trailerUrl);
+            return;
+        }
 
         const normalizedUrl = norm(trailer.trailerUrl);
         if (blockedTrailerUrls.has(normalizedUrl)) return;
@@ -367,19 +385,10 @@
         const revealAndPlay = () => {
             if (hasRevealed || activeVideo !== video || !thumb.isConnected) return;
             hasRevealed = true;
+            thumb.classList.add('mediabook-playing');
             const playPromise = video.play();
-            if (playPromise && typeof playPromise.then === 'function') {
-                playPromise.then(() => {
-                    if (activeVideo === video && thumb.isConnected) {
-                        thumb.classList.add('mediabook-playing');
-                    }
-                }).catch(() => {
-                    if (activeVideo === video && thumb.isConnected) {
-                        thumb.classList.add('mediabook-playing');
-                    }
-                });
-            } else {
-                thumb.classList.add('mediabook-playing');
+            if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(() => {});
             }
         };
 
@@ -439,7 +448,7 @@
             }
         });
 
-        video.addEventListener('canplaythrough', () => {
+        video.addEventListener('loadeddata', () => {
             if (activeVideo !== video) return;
             if (pendingSeekTarget === null) {
                 revealAndPlay();
@@ -448,7 +457,7 @@
 
         video.addEventListener('canplay', () => {
             if (activeVideo !== video) return;
-            if (pendingSeekTarget === null && video.readyState >= 2) {
+            if (pendingSeekTarget === null) {
                 revealAndPlay();
             }
         });
@@ -482,10 +491,13 @@
             hoverTimer = setTimeout(() => {
                 hoverTimer = null;
                 startPreviewForCard(card);
-            }, 110);
+            }, 80);
         };
 
-        const onLeave = () => {
+        const onLeave = (e) => {
+            if (e && e.relatedTarget && card.contains(e.relatedTarget)) {
+                return;
+            }
             if (activeCard === card || hoverTimer !== null) {
                 stopActivePreview();
             }
@@ -545,7 +557,7 @@
             isLoaded = false;
             loadPromise = null;
             blockedTrailerUrls.clear();
-            await ensureLoaded();
+            await ensureLoaded(true);
             scanCards();
         },
         stop: stopActivePreview
