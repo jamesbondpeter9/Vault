@@ -75,6 +75,13 @@
             padding-right: 2px;
             box-sizing: border-box;
         }
+        .home-grid.subhead-three-col {
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 6px !important;
+            max-width: 1700px;
+            margin-left: auto;
+            margin-right: auto;
+        }
         @media(max-width: 1400px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
         @media(max-width: 900px) { 
             .home-grid { 
@@ -110,7 +117,12 @@
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
-            } 
+            }
+            .home-grid.subhead-three-col {
+                grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+                gap: 4px !important;
+                padding: 0 0.5px !important;
+            }
         }
 
         .mondrian-card {
@@ -136,9 +148,45 @@
             z-index: 10;
         }
 
+        .mondrian-delete-btn {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            width: 26px;
+            height: 26px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            background: rgba(0, 0, 0, 0.78);
+            color: #fff;
+            font-family: 'Montserrat', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 800;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 15;
+            padding: 0;
+            transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+        }
+        .mondrian-delete-btn:hover {
+            background: #e11d48;
+            color: #fff;
+            border-color: #e11d48;
+            transform: scale(1.06);
+        }
+
         .mondrian-card.portrait { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 9 / 16; }
         .mondrian-card.landscape { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 16 / 9; }
         .mondrian-card.square { grid-column: 1 / -1; grid-row: auto; aspect-ratio: 1 / 1; }
+
+        .home-grid.subhead-three-col .mondrian-card.portrait,
+        .home-grid.subhead-three-col .mondrian-card.landscape,
+        .home-grid.subhead-three-col .mondrian-card.square {
+            grid-column: auto !important;
+            grid-row: auto !important;
+        }
 
         @media(max-width: 900px) {
             .mondrian-card.portrait,
@@ -146,6 +194,12 @@
             .mondrian-card.square {
                 grid-column: 1 / -1;
                 grid-row: auto;
+            }
+            .home-grid.subhead-three-col .mondrian-card.portrait,
+            .home-grid.subhead-three-col .mondrian-card.landscape,
+            .home-grid.subhead-three-col .mondrian-card.square {
+                grid-column: auto !important;
+                grid-row: auto !important;
             }
         }
 
@@ -182,6 +236,11 @@
                 -webkit-tap-highlight-color: transparent !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
+            }
+
+            .home-grid.subhead-three-col .mondrian-card {
+                grid-column: auto !important;
+                grid-row: auto !important;
             }
 
             .mondrian-card:first-child {
@@ -999,6 +1058,75 @@
             }
         }
 
+        function isMatchingItem(candidate, targetStream) {
+            if (!candidate || !targetStream) return false;
+            if (targetStream.id && candidate.id && String(candidate.id) === String(targetStream.id)) return true;
+            if (targetStream.createdAt && candidate.createdAt && String(candidate.createdAt) === String(targetStream.createdAt)) return true;
+            const sameThumb = String(candidate.thumbnail || '') === String(targetStream.thumbnail || '');
+            const sameTitle = String(candidate.title || '') === String(targetStream.title || '');
+            return Boolean(sameThumb && sameTitle && (targetStream.thumbnail || targetStream.title));
+        }
+
+        function deleteCategoryThumbnail(stream, itemIndex) {
+            const activeSubhead = getActiveSubheadOrThumbId();
+            const currentJson = loadCachedCategoryJson();
+
+            if (activeSubhead) {
+                const lowerSubhead = String(activeSubhead).toLowerCase();
+                const parentEntry = currentJson.studio.find((entry) =>
+                    (entry && entry.title && String(entry.title).toLowerCase() === lowerSubhead) ||
+                    (entry && entry.id && String(entry.id).toLowerCase() === lowerSubhead) ||
+                    String(entry && entry.createdAt) === String(activeSubhead)
+                );
+                if (parentEntry && Array.isArray(parentEntry.subhead)) {
+                    parentEntry.subhead = parentEntry.subhead.filter((sub, idx) =>
+                        !isMatchingItem(sub, stream) && idx !== itemIndex
+                    );
+                }
+                persistCategoryJsonToFile(currentJson);
+
+                const subKey = getSubheadStorageKey(activeSubhead);
+                try {
+                    const rawSub = localStorage.getItem(subKey);
+                    if (rawSub) {
+                        const parsedSub = JSON.parse(rawSub);
+                        if (Array.isArray(parsedSub)) {
+                            localStorage.setItem(subKey, JSON.stringify(parsedSub.filter((it) => !isMatchingItem(it, stream))));
+                        }
+                    }
+                } catch (e) {}
+
+                const dedicatedKey = `${DEDICATED_THUMB_STORAGE_PREFIX}${activeSubhead}`;
+                try {
+                    const rawDedicated = localStorage.getItem(dedicatedKey);
+                    if (rawDedicated) {
+                        const parsedDedicated = JSON.parse(rawDedicated);
+                        if (Array.isArray(parsedDedicated)) {
+                            localStorage.setItem(dedicatedKey, JSON.stringify(parsedDedicated.filter((it) => !isMatchingItem(it, stream))));
+                        }
+                    }
+                } catch (e) {}
+            } else {
+                currentJson.studio = currentJson.studio.filter((entry, idx) =>
+                    !isMatchingItem(entry, stream) && idx !== itemIndex
+                );
+                persistCategoryJsonToFile(currentJson);
+
+                try {
+                    const rawCat = localStorage.getItem(CATEGORY_STORAGE_KEY);
+                    if (rawCat) {
+                        const parsedCat = JSON.parse(rawCat);
+                        if (Array.isArray(parsedCat)) {
+                            localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(parsedCat.filter((it) => !isMatchingItem(it, stream))));
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            distributeVideosByTagging();
+            renderPortalStreams();
+        }
+
         function openDedicatedThumbnailPage(stream, index) {
             const activeSubhead = getActiveSubheadOrThumbId();
             const itemTitle = String((stream && stream.title) || '').trim();
@@ -1206,11 +1334,18 @@
             }
 
             const grid = card.parentElement || document.getElementById('streamsGrid');
-            const availableWidth = (grid && grid.clientWidth)
+            const isSubheadRow = Boolean(grid && grid.classList && grid.classList.contains('subhead-three-col'));
+            const gridWidth = (grid && grid.clientWidth)
                 ? grid.clientWidth
                 : (card.clientWidth || card.getBoundingClientRect().width || window.innerWidth);
+            const gapAllowance = isSubheadRow ? 12 : 0;
+            const availableWidth = isSubheadRow
+                ? Math.max(1, Math.floor((gridWidth - gapAllowance) / 3))
+                : gridWidth;
 
-            const targetWidth = Math.max(1, Math.min(natW, availableWidth));
+            const targetWidth = isSubheadRow
+                ? availableWidth
+                : Math.max(1, Math.min(natW, availableWidth));
             const exactScaledHeight = Math.max(36, Math.round(targetWidth * (natH / natW)));
 
             card.style.setProperty('width', `${targetWidth}px`, 'important');
@@ -1306,6 +1441,12 @@
 
             const grid = document.getElementById('streamsGrid');
             const paginationBar = document.getElementById('paginationBar');
+            const activeSubhead = getActiveSubheadOrThumbId();
+            const isSubheadRowMode = Boolean(activeSubhead && !showTwoCardFeature);
+
+            if (grid && grid.classList) {
+                grid.classList.toggle('subhead-three-col', isSubheadRowMode);
+            }
 
             if (categoryCardResizeObserver) {
                 categoryCardResizeObserver.disconnect();
@@ -1349,6 +1490,17 @@
                 card.className = `mondrian-card portrait`;
                 card.onclick = () => openDedicatedThumbnailPage(stream, startIndex + idx);
 
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'mondrian-delete-btn';
+                deleteBtn.title = 'Delete Thumbnail';
+                deleteBtn.setAttribute('aria-label', 'Delete Thumbnail');
+                deleteBtn.textContent = 'x';
+                deleteBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    deleteCategoryThumbnail(stream, startIndex + idx);
+                };
+
                 let logoHtml = '';
 
                 card.innerHTML = `
@@ -1356,6 +1508,8 @@
                         ${logoHtml}
                         ${stream.thumbnail ? `<img src="${stream.thumbnail}" alt="${stream.title || ''}" class="lazy-thumb" srcset="" sizes="100vw">` : '<div style="color:#888;font-size:0.80rem;">No Thumbnail</div>'}
                     </div>`;
+
+                card.appendChild(deleteBtn);
             
                 grid.appendChild(card);
 
