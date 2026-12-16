@@ -15,8 +15,10 @@
 
     const CACHE_KEY = 'video_portal_mediabook_cache_v1';
     const OVERRIDE_KEY = 'video_portal_mediabook_overrides_v1';
+    const REFERRER_POLICIES = ['no-referrer', 'origin', 'strict-origin-when-cross-origin', ''];
 
     let trailersByKey = new Map();
+    let blockedTrailerUrls = new Set();
     let activeCard = null;
     let activeVideo = null;
     let hoverTimer = null;
@@ -219,6 +221,9 @@
         const trailer = findTrailerForCard(card, img);
         if (!trailer || !trailer.trailerUrl) return;
 
+        const normalizedUrl = norm(trailer.trailerUrl);
+        if (blockedTrailerUrls.has(normalizedUrl)) return;
+
         if (activeCard === card && activeVideo) return;
         stopActivePreview();
 
@@ -237,8 +242,10 @@
             video.poster = img.currentSrc || img.src;
         }
 
+        let policyIndex = 0;
         let hasRevealed = false;
         let pendingSeekTarget = null;
+        let hasSeekedOnce = false;
 
         const revealAndPlay = () => {
             if (hasRevealed || activeVideo !== video || !thumb.isConnected) return;
@@ -259,51 +266,92 @@
             }
         };
 
+        const applyPolicyAndLoad = () => {
+            if (activeVideo !== video || !thumb.isConnected) return;
+            hasRevealed = false;
+            pendingSeekTarget = null;
+            hasSeekedOnce = false;
+            thumb.classList.remove('mediabook-playing');
+
+            const policy = REFERRER_POLICIES[policyIndex];
+            if (policy) {
+                video.referrerPolicy = policy;
+            } else {
+                video.removeAttribute('referrerpolicy');
+            }
+
+            try {
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+                video.src = trailer.trailerUrl;
+                video.load();
+            } catch (e) {
+                if (activeVideo === video) {
+                    blockedTrailerUrls.add(normalizedUrl);
+                    stopActivePreview();
+                }
+            }
+        };
+
         video.addEventListener('loadedmetadata', () => {
-            if (trailer.startTime > 0 && Number.isFinite(video.duration)) {
+            if (activeVideo !== video) return;
+            if (!hasSeekedOnce && trailer.startTime > 0 && Number.isFinite(video.duration) && video.duration > 0) {
                 const targetTime = Math.min(trailer.startTime, Math.max(0, video.duration - 0.5));
                 if (targetTime > 0) {
                     pendingSeekTarget = targetTime;
+                    hasSeekedOnce = true;
                     try {
                         video.currentTime = targetTime;
+                        return;
                     } catch (e) {
                         pendingSeekTarget = null;
                     }
                 }
             }
-        }, { once: true });
+            if (video.readyState >= 2) {
+                revealAndPlay();
+            }
+        });
 
         video.addEventListener('seeked', () => {
+            if (activeVideo !== video) return;
             pendingSeekTarget = null;
-            if (video.readyState >= 3) {
+            if (video.readyState >= 2) {
                 revealAndPlay();
             }
         });
 
         video.addEventListener('canplaythrough', () => {
+            if (activeVideo !== video) return;
             if (pendingSeekTarget === null) {
                 revealAndPlay();
             }
-        }, { once: true });
+        });
 
         video.addEventListener('canplay', () => {
-            if (pendingSeekTarget === null && video.readyState >= 3) {
+            if (activeVideo !== video) return;
+            if (pendingSeekTarget === null && video.readyState >= 2) {
                 revealAndPlay();
             }
-        }, { once: true });
+        });
 
         video.addEventListener('error', () => {
-            if (activeVideo === video) {
+            if (activeVideo !== video) return;
+            policyIndex += 1;
+            if (policyIndex < REFERRER_POLICIES.length) {
+                applyPolicyAndLoad();
+            } else {
+                blockedTrailerUrls.add(normalizedUrl);
                 stopActivePreview();
             }
-        }, { once: true });
+        });
 
         thumb.appendChild(video);
         activeCard = card;
         activeVideo = video;
 
-        video.src = trailer.trailerUrl;
-        video.load();
+        applyPolicyAndLoad();
     }
 
     function bindCard(card) {
@@ -376,6 +424,7 @@
         reload: async () => {
             isLoaded = false;
             loadPromise = null;
+            blockedTrailerUrls.clear();
             await ensureLoaded();
             scanCards();
         },
