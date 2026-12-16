@@ -127,7 +127,7 @@
     }
 
     function getJsonCandidates() {
-        return getCandidatesFor('mediabook.json');
+        return getCandidatesFor('videos.json');
     }
 
     function getVideosJsonCandidates() {
