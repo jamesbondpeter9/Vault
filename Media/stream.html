@@ -310,6 +310,10 @@
                             <label style="display:block; font-size:0.85rem; font-weight:600; color:var(--text-muted); margin-bottom:6px;">Thumbnail URL (Optional)</label>
                             <input type="text" id="streamThumbnail" placeholder="Leave blank for auto YouTube thumb">
                         </div>
+                        <div style="margin-bottom: 16px;">
+                            <label style="display:block; font-size:0.85rem; font-weight:600; color:var(--text-muted); margin-bottom:6px;">MediaBook Trailer URL (Optional)</label>
+                            <input type="text" id="mediabookTrailerUrl" placeholder="Enter short video or trailer URL for hover preview">
+                        </div>
 
                         <div class="tag-section-wrapper">
                             <div class="tag-section-header">
@@ -615,6 +619,65 @@
             });
         }
 
+        async function saveMediabookTrailerEntry({ title, streamUrl, thumbnail, trailerUrl }) {
+            const cleanTrailer = String(trailerUrl || '').trim();
+            if (!cleanTrailer) return;
+
+            const cacheKey = 'video_portal_mediabook_cache_v1';
+            const overrideKey = 'video_portal_mediabook_overrides_v1';
+
+            const readList = (key) => {
+                try {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return [];
+                    const parsed = JSON.parse(raw);
+                    return Array.isArray(parsed) ? parsed : (Array.isArray(parsed.trailers) ? parsed.trailers : []);
+                } catch (e) {
+                    return [];
+                }
+            };
+
+            let currentList = readList(overrideKey);
+            if (currentList.length === 0) {
+                currentList = readList(cacheKey);
+            }
+
+            const newEntry = {
+                id: 'mb_' + Date.now(),
+                title: String(title || '').trim(),
+                streamUrl: String(streamUrl || '').trim(),
+                thumbnail: String(thumbnail || '').trim(),
+                trailerUrl: cleanTrailer,
+                startTime: 0,
+                enabled: true
+            };
+
+            const filtered = currentList.filter(item => {
+                if (!item) return false;
+                const sameTitle = newEntry.title && String(item.title || '').trim().toLowerCase() === newEntry.title.toLowerCase();
+                const sameThumb = newEntry.thumbnail && String(item.thumbnail || '').trim().toLowerCase() === newEntry.thumbnail.toLowerCase();
+                return !sameTitle && !sameThumb;
+            });
+
+            filtered.push(newEntry);
+
+            try {
+                localStorage.setItem(overrideKey, JSON.stringify({ trailers: filtered }));
+                localStorage.setItem(cacheKey, JSON.stringify({ trailers: filtered }));
+            } catch (e) {}
+
+            const jsonText = JSON.stringify({ trailers: filtered }, null, 2);
+            if (typeof GitHubSync !== 'undefined' && typeof GitHubSync.saveFile === 'function') {
+                Promise.resolve(GitHubSync.saveFile('Media/mediabook.json', jsonText, 'Update Media/mediabook.json trailer entry')).catch(() => {});
+            } else if (typeof GitHubSync !== 'undefined' && typeof GitHubSync.updateFile === 'function') {
+                Promise.resolve(GitHubSync.updateFile('Media/mediabook.json', jsonText, 'Update Media/mediabook.json trailer entry')).catch(() => {});
+            }
+
+            if (window.MediaBookHoverEngine && typeof window.MediaBookHoverEngine.reload === 'function') {
+                window.MediaBookHoverEngine.reload();
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
             await StorageDB.initDB();
             await loadStudioTagsFromCategoryJson();
@@ -622,6 +685,7 @@
 
             const urlInput = document.getElementById('streamUrl');
             const thumbInput = document.getElementById('streamThumbnail');
+            const trailerInput = document.getElementById('mediabookTrailerUrl');
             const previewContainer = document.getElementById('previewContainer');
 
             function updateThumbPreview() {
@@ -651,6 +715,7 @@
                 const title = document.getElementById('streamTitle').value.trim();
                 const url = document.getElementById('streamUrl').value.trim();
                 let thumbnail = document.getElementById('streamThumbnail').value.trim();
+                const trailerUrl = trailerInput ? trailerInput.value.trim() : '';
 
                 if (!title || !url) return;
 
@@ -674,6 +739,15 @@
                 const submitBtn = document.getElementById('saveStreamBtn');
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Syncing to GitHub...';
+
+                if (trailerUrl) {
+                    await saveMediabookTrailerEntry({
+                        title,
+                        streamUrl: url,
+                        thumbnail: thumbnail || '',
+                        trailerUrl
+                    });
+                }
                 
                 streams.push({
                     title,
