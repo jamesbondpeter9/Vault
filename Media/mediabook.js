@@ -18,6 +18,7 @@
     const REFERRER_POLICIES = ['no-referrer', 'origin', 'strict-origin-when-cross-origin', ''];
 
     let trailersByKey = new Map();
+    let videoStreams = [];
     let blockedTrailerUrls = new Set();
     let activeCard = null;
     let activeVideo = null;
@@ -26,10 +27,37 @@
     let loadPromise = null;
 
     function norm(val) {
-        return String(val || '').trim().toLowerCase();
+        return String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
     }
 
-    function getJsonCandidates() {
+    function normUrl(val) {
+        const raw = String(val || '').trim();
+        if (!raw) return '';
+        try {
+            const u = new URL(raw, window.location.origin || 'http://localhost');
+            const host = u.hostname.toLowerCase().replace(/^www\./, '');
+            const pathname = u.pathname.replace(/\/+$/, '').toLowerCase();
+            if (host.includes('youtube.com') || host.includes('youtu.be')) {
+                let ytId = '';
+                if (u.searchParams.get('v')) ytId = u.searchParams.get('v');
+                else if (pathname.includes('/embed/')) ytId = pathname.split('/embed/')[1].split('/')[0];
+                else if (host.includes('youtu.be')) ytId = pathname.replace('/', '').split('/')[0];
+                if (ytId) return 'yt:' + ytId.toLowerCase();
+            }
+            if (host.includes('img.youtube.com') || host.includes('i.ytimg.com')) {
+                const parts = pathname.split('/vi/');
+                if (parts[1]) {
+                    const ytId = parts[1].split('/')[0];
+                    if (ytId) return 'yt:' + ytId.toLowerCase();
+                }
+            }
+            return `${host}${pathname}${u.search}`.toLowerCase();
+        } catch (e) {
+            return raw.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+        }
+    }
+
+    function getCandidatesFor(filename) {
         const candidates = [];
         const pathname = window.location.pathname || '';
         const lowerPath = pathname.toLowerCase();
@@ -37,40 +65,128 @@
 
         if (mediaIdx !== -1) {
             const prefix = pathname.slice(0, mediaIdx + '/Media'.length);
-            candidates.push(`${prefix}/mediabook.json`);
-            candidates.push(`${prefix.replace('/Media', '/media')}/mediabook.json`);
+            candidates.push(`${prefix}/${filename}`);
+            candidates.push(`${prefix.replace('/Media', '/media')}/${filename}`);
         }
 
-        // Works from both root index.html (Media/mediabook.json) and Media/*.html (./mediabook.json)
-        candidates.push('Media/mediabook.json');
-        candidates.push('./mediabook.json');
-        candidates.push('/Media/mediabook.json');
+        // Works from both root index.html (Media/...) and Media/*.html (./...)
+        candidates.push(`Media/${filename}`);
+        candidates.push(`./${filename}`);
+        candidates.push(`/Media/${filename}`);
 
         return Array.from(new Set(candidates));
     }
 
-    function indexEntries(list) {
+    function getJsonCandidates() {
+        return getCandidatesFor('mediabook.json');
+    }
+
+    function getVideosJsonCandidates() {
+        return getCandidatesFor('videos.json');
+    }
+
+    async function fetchJsonList(urls, arrayKeys) {
+        for (const url of urls) {
+            try {
+                const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+                if (res && res.ok) {
+                    const data = await res.json();
+                    if (Array.isArray(data)) return data;
+                    if (data && typeof data === 'object') {
+                        for (const key of arrayKeys) {
+                            if (Array.isArray(data[key])) return data[key];
+                        }
+                    }
+                }
+            } catch (e) {}
+        }
+        return [];
+    }
+
+    function findMatchingStream(entry, streams) {
+        if (!Array.isArray(streams) || streams.length === 0) return null;
+        const eTitle = norm(entry.title);
+        const eThumb = normUrl(entry.thumbnail);
+        const eStream = normUrl(entry.streamUrl || entry.url);
+
+        for (const s of streams) {
+            if (!s || typeof s !== 'object') continue;
+            const sTitle = norm(s.title || s.name);
+            const sThumb = normUrl(s.thumbnail || s.poster || s.thumb);
+            const sUrl = normUrl(s.url || s.streamUrl || s.link);
+
+            if ((eStream && sUrl && eStream === sUrl) ||
+                (eThumb && sThumb && eThumb === sThumb) ||
+                (eTitle && sTitle && eTitle === sTitle)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    function addKeysToMap(map, keys, entry) {
+        keys.forEach((k) => {
+            if (k && !map.has(k)) {
+                map.set(k, entry);
+            }
+        });
+    }
+
+    function indexEntries(list, streams) {
         const map = new Map();
         if (!Array.isArray(list)) return map;
 
-        list.forEach((item) => {
+        const reconciledList = (window.MediaBookDataMatcher && typeof window.MediaBookDataMatcher.reconcileEntriesWithVideos === 'function')
+            ? window.MediaBookDataMatcher.reconcileEntriesWithVideos(list, streams || [])
+            : list;
+
+        reconciledList.forEach((item) => {
             if (!item || typeof item !== 'object') return;
             if (item.enabled === false) return;
             const trailerUrl = String(item.trailerUrl || item.previewUrl || item.videoUrl || item.url || '').trim();
             if (!trailerUrl) return;
 
+            const matchedStream = findMatchingStream(item, streams || []);
+            const title = String(item.title || (matchedStream && (matchedStream.title || matchedStream.name)) || '').trim();
+            const streamUrl = String(item.streamUrl || item.pageUrl || (matchedStream && (matchedStream.url || matchedStream.streamUrl)) || '').trim();
+            const thumbnail = String(item.thumbnail || item.poster || (matchedStream && (matchedStream.thumbnail || matchedStream.poster || matchedStream.thumb)) || '').trim();
+
             const entry = {
-                id: item.id || '',
-                title: String(item.title || '').trim(),
-                streamUrl: String(item.streamUrl || item.pageUrl || '').trim(),
-                thumbnail: String(item.thumbnail || item.poster || '').trim(),
+                id: item.id || (matchedStream && matchedStream.id) || '',
+                title,
+                streamUrl,
+                thumbnail,
                 trailerUrl,
                 startTime: Math.max(0, Number(item.startTime) || 0)
             };
 
-            if (entry.streamUrl) map.set(`url:${norm(entry.streamUrl)}`, entry);
-            if (entry.thumbnail) map.set(`thumb:${norm(entry.thumbnail)}`, entry);
-            if (entry.title) map.set(`title:${norm(entry.title)}`, entry);
+            const keys = [];
+            if (entry.streamUrl) {
+                keys.push(`url:${norm(entry.streamUrl)}`);
+                if (normUrl(entry.streamUrl)) keys.push(`nurl:${normUrl(entry.streamUrl)}`);
+            }
+            if (matchedStream && (matchedStream.url || matchedStream.streamUrl)) {
+                const mUrl = String(matchedStream.url || matchedStream.streamUrl).trim();
+                keys.push(`url:${norm(mUrl)}`);
+                if (normUrl(mUrl)) keys.push(`nurl:${normUrl(mUrl)}`);
+            }
+            if (entry.thumbnail) {
+                keys.push(`thumb:${norm(entry.thumbnail)}`);
+                if (normUrl(entry.thumbnail)) keys.push(`nthumb:${normUrl(entry.thumbnail)}`);
+            }
+            if (matchedStream && (matchedStream.thumbnail || matchedStream.poster || matchedStream.thumb)) {
+                const mThumb = String(matchedStream.thumbnail || matchedStream.poster || matchedStream.thumb).trim();
+                keys.push(`thumb:${norm(mThumb)}`);
+                if (normUrl(mThumb)) keys.push(`nthumb:${normUrl(mThumb)}`);
+            }
+            if (entry.title) {
+                keys.push(`title:${norm(entry.title)}`);
+            }
+            if (matchedStream && (matchedStream.title || matchedStream.name)) {
+                keys.push(`title:${norm(matchedStream.title || matchedStream.name)}`);
+            }
+
+            addKeysToMap(map, keys, entry);
         });
 
         return map;
@@ -92,26 +208,20 @@
         if (loadPromise) return loadPromise;
 
         loadPromise = (async () => {
-            let fileEntries = [];
-
-            for (const url of getJsonCandidates()) {
+            videoStreams = await fetchJsonList(getVideosJsonCandidates(), ['streams', 'videos', 'items']);
+            if ((!videoStreams || videoStreams.length === 0) && typeof StorageDB !== 'undefined' && typeof StorageDB.getStreams === 'function') {
                 try {
-                    const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store', referrerPolicy: 'no-referrer' });
-                    if (res && res.ok) {
-                        const data = await res.json();
-                        const list = Array.isArray(data)
-                            ? data
-                            : (Array.isArray(data.trailers) ? data.trailers : (Array.isArray(data.items) ? data.items : []));
-                        fileEntries = list;
-                        try {
-                            localStorage.setItem(CACHE_KEY, JSON.stringify({ trailers: list }));
-                        } catch (e) {}
-                        break;
-                    }
+                    const dbStreams = await StorageDB.getStreams();
+                    if (Array.isArray(dbStreams)) videoStreams = dbStreams;
                 } catch (e) {}
             }
 
-            if (fileEntries.length === 0) {
+            let fileEntries = await fetchJsonList(getJsonCandidates(), ['trailers', 'items']);
+            if (fileEntries.length > 0) {
+                try {
+                    localStorage.setItem(CACHE_KEY, JSON.stringify({ trailers: fileEntries }));
+                } catch (e) {}
+            } else {
                 try {
                     const cachedRaw = localStorage.getItem(CACHE_KEY);
                     if (cachedRaw) {
@@ -122,7 +232,7 @@
             }
 
             const merged = fileEntries.concat(loadOverrides());
-            trailersByKey = indexEntries(merged);
+            trailersByKey = indexEntries(merged, videoStreams);
             isLoaded = true;
             return trailersByKey;
         })();
@@ -138,15 +248,18 @@
             };
         }
 
-        const thumbSrc = (img && (img.currentSrc || img.getAttribute('src'))) || '';
+        const thumbSrc = (img && (img.currentSrc || img.getAttribute('src') || img.dataset.src)) || '';
         const titleText = (img && img.getAttribute('alt'))
+            || (card && card.dataset && card.dataset.title)
             || (card && card.querySelector('.mondrian-overlay') && card.querySelector('.mondrian-overlay').textContent)
             || '';
-        const hrefVal = (card && card.getAttribute('href')) || '';
+        const hrefVal = (card && (card.getAttribute('href') || (card.dataset && card.dataset.url))) || '';
 
         const keys = [
             hrefVal ? `url:${norm(hrefVal)}` : '',
+            hrefVal && normUrl(hrefVal) ? `nurl:${normUrl(hrefVal)}` : '',
             thumbSrc ? `thumb:${norm(thumbSrc)}` : '',
+            thumbSrc && normUrl(thumbSrc) ? `nthumb:${normUrl(thumbSrc)}` : '',
             titleText ? `title:${norm(titleText)}` : ''
         ].filter(Boolean);
 
@@ -204,7 +317,9 @@
             activeVideo = null;
         }
         if (activeCard) {
-            const thumb = activeCard.querySelector('.mondrian-thumb');
+            const thumb = activeCard.classList && activeCard.classList.contains('mondrian-thumb')
+                ? activeCard
+                : activeCard.querySelector('.mondrian-thumb');
             if (thumb) thumb.classList.remove('mediabook-playing');
             activeCard = null;
         }
@@ -214,7 +329,9 @@
         await ensureLoaded();
         if (!card || !card.isConnected) return;
 
-        const thumb = card.querySelector('.mondrian-thumb');
+        const thumb = card.classList && card.classList.contains('mondrian-thumb')
+            ? card
+            : card.querySelector('.mondrian-thumb');
         if (!thumb) return;
 
         const img = thumb.querySelector('img');
@@ -382,7 +499,10 @@
     }
 
     function scanCards() {
-        document.querySelectorAll('.mondrian-card').forEach(bindCard);
+        document.querySelectorAll('.mondrian-card, .mondrian-thumb').forEach((el) => {
+            const target = el.closest && el.closest('.mondrian-card') ? el.closest('.mondrian-card') : el;
+            bindCard(target);
+        });
     }
 
     function observeGrid() {
