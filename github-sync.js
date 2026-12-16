@@ -2,19 +2,73 @@ class GitHubSync {
     static debounceTimer = null;
     static _cachedToken = null;
 
+    static _cleanToken(raw) {
+        if (!raw) return null;
+        if (typeof raw === 'string') {
+            const trimmed = raw.trim().replace(/^["']|["']$/g, '');
+            return trimmed || null;
+        }
+        return null;
+    }
+
     static _resolveToken() {
         let token = null;
-        if (typeof PortalConfig !== 'undefined' && typeof PortalConfig.getToken === 'function') {
-            token = PortalConfig.getToken();
+        if (typeof PortalConfig !== 'undefined') {
+            if (typeof PortalConfig.getToken === 'function') {
+                token = this._cleanToken(PortalConfig.getToken());
+            }
+            if (!token) {
+                token = this._cleanToken(
+                    PortalConfig.token ||
+                    PortalConfig.githubToken ||
+                    PortalConfig.github_token ||
+                    PortalConfig.pat ||
+                    PortalConfig.PAT
+                );
+            }
         }
 
         if (!token) {
-            token = localStorage.getItem('github_token') || 
-                    localStorage.getItem('github_pat') || 
-                    localStorage.getItem('PAT') ||
-                    sessionStorage.getItem('github_token') || 
-                    sessionStorage.getItem('github_pat') ||
-                    GitHubSync._cachedToken;
+            try {
+                token = this._cleanToken(
+                    window.GITHUB_TOKEN ||
+                    window.github_token ||
+                    window.GITHUB_PAT ||
+                    window.github_pat
+                );
+            } catch (e) {}
+        }
+
+        if (!token) {
+            const storageKeys = [
+                'github_token',
+                'github_pat',
+                'PAT',
+                'pat',
+                'gh_token',
+                'video_portal_github_token',
+                'portal_github_token'
+            ];
+            for (const key of storageKeys) {
+                try {
+                    const lsVal = this._cleanToken(localStorage.getItem(key));
+                    if (lsVal) {
+                        token = lsVal;
+                        break;
+                    }
+                } catch (e) {}
+                try {
+                    const ssVal = this._cleanToken(sessionStorage.getItem(key));
+                    if (ssVal) {
+                        token = ssVal;
+                        break;
+                    }
+                } catch (e) {}
+            }
+        }
+
+        if (!token) {
+            token = this._cleanToken(GitHubSync._cachedToken);
         }
 
         if (token) {
@@ -28,6 +82,36 @@ class GitHubSync {
         }
 
         return token;
+    }
+
+    static _getAuthSchemes(token) {
+        const clean = this._cleanToken(token);
+        if (!clean) return [];
+        if (/^(token|bearer)\s+/i.test(clean)) {
+            return [clean];
+        }
+        if (clean.startsWith('github_pat_')) {
+            return [`Bearer ${clean}`, `token ${clean}`];
+        }
+        return [`token ${clean}`, `Bearer ${clean}`];
+    }
+
+    static async _fetchWithTokenFallback(url, token, options = {}) {
+        const schemes = this._getAuthSchemes(token);
+        let lastResponse = null;
+
+        for (let i = 0; i < schemes.length; i++) {
+            const headers = Object.assign({}, options.headers || {}, {
+                'Authorization': schemes[i]
+            });
+            const res = await fetch(url, Object.assign({}, options, { headers }));
+            lastResponse = res;
+            if (res.status !== 401 || i === schemes.length - 1) {
+                return res;
+            }
+        }
+
+        return lastResponse;
     }
 
     static async saveFile(filePath, fileContent, commitMessage = null) {
@@ -106,9 +190,37 @@ class GitHubSync {
         let dbData = {};
 
         // ==========================================
-        // SECTION 0: CATEGORY SECTION (Media/category.json)
+        // SECTION MEDIABOOK: MEDIABOOK SECTION (Media/mediabook.json)
         // ==========================================
         if (
+            pathname.includes('/media/mediabook.html') ||
+            pathname.endsWith('/mediabook.html') ||
+            href.includes('/media/mediabook.html') ||
+            href.includes('mediabook.html')
+        ) {
+            jsonFilename = 'Media/mediabook.json';
+            dbData = { trailers: [] };
+            const readMediabookStorage = (key) => {
+                try {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return [];
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) return parsed;
+                    if (parsed && Array.isArray(parsed.trailers)) return parsed.trailers;
+                    if (parsed && Array.isArray(parsed.items)) return parsed.items;
+                    return [];
+                } catch (e) {
+                    return [];
+                }
+            };
+            const overrideTrailers = readMediabookStorage('video_portal_mediabook_overrides_v1');
+            const cachedTrailers = readMediabookStorage('video_portal_mediabook_cache_v1');
+            dbData.trailers = overrideTrailers.length > 0 ? overrideTrailers : cachedTrailers;
+        }
+        // ==========================================
+        // SECTION 0: CATEGORY SECTION (Media/category.json)
+        // ==========================================
+        else if (
             pathname.includes('/media/category.html') ||
             pathname.endsWith('/category.html') ||
             href.includes('/media/category.html') ||
@@ -196,36 +308,33 @@ class GitHubSync {
     }
 
     static async fetchRemoteJSON(owner, repo, filePath, token) {
+        const resolvedToken = token || this._resolveToken();
         const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}`;
-        const res = await fetch(apiUrl, {
-            headers: { 'Authorization': `token ${token}` }
-        });
-        if (!res.ok) return null;
+        const res = await this._fetchWithTokenFallback(apiUrl, resolvedToken);
+        if (!res || !res.ok) return null;
         const data = await res.json();
         const decodedString = decodeURIComponent(escape(atob(data.content)));
         return JSON.parse(decodedString);
     }
 
     static async pushToGitHub(owner, repo, branch, token, filePath, fileContent, commitMessage) {
+        const resolvedToken = token || this._resolveToken();
         const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}`;
 
         try {
             let sha = null;
-            const getRes = await fetch(apiUrl, {
-                headers: { 'Authorization': `token ${token}` }
-            });
+            const getRes = await this._fetchWithTokenFallback(apiUrl, resolvedToken);
             
-            if (getRes.ok) {
+            if (getRes && getRes.ok) {
                 const getData = await getRes.json();
                 sha = getData.sha;
             }
 
             const base64Content = btoa(unescape(encodeURIComponent(fileContent)));
 
-            const putRes = await fetch(apiUrl, {
+            const putRes = await this._fetchWithTokenFallback(apiUrl, resolvedToken, {
                 method: 'PUT',
                 headers: {
-                    'Authorization': `token ${token}`,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
@@ -236,12 +345,12 @@ class GitHubSync {
                 })
             });
 
-            if (putRes.ok) {
+            if (putRes && putRes.ok) {
                 console.log(`Successfully synced ${filePath} to GitHub!`);
                 return true;
             } else {
-                const errData = await putRes.json();
-                console.error(`GitHub API commit error for ${filePath}:`, errData.message);
+                const errData = putRes ? await putRes.json() : {};
+                console.error(`GitHub API commit error for ${filePath}:`, errData.message || (putRes && putRes.status));
                 return false;
             }
         } catch (err) {
