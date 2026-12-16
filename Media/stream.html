@@ -371,6 +371,96 @@
         let studioLetterFilter = 'ALL';
         let studioSearchQuery = '';
 
+        function normalizeTokenValue(raw) {
+            if (!raw || typeof raw !== 'string') return null;
+            const cleaned = raw.trim().replace(/^["']|["']$/g, '').replace(/^(token|bearer)\s+/i, '');
+            return cleaned || null;
+        }
+
+        function ensurePortalGitHubToken() {
+            let token = null;
+
+            try {
+                const params = new URLSearchParams(window.location.search || '');
+                token = normalizeTokenValue(params.get('github_token') || params.get('token') || params.get('pat'));
+            } catch (e) {}
+
+            if (!token && typeof PortalConfig !== 'undefined') {
+                if (typeof PortalConfig.getToken === 'function') {
+                    token = normalizeTokenValue(PortalConfig.getToken());
+                }
+                if (!token) {
+                    token = normalizeTokenValue(
+                        PortalConfig.token ||
+                        PortalConfig.githubToken ||
+                        PortalConfig.github_token ||
+                        PortalConfig.pat ||
+                        PortalConfig.PAT
+                    );
+                }
+            }
+
+            if (!token) {
+                try {
+                    token = normalizeTokenValue(
+                        window.GITHUB_TOKEN ||
+                        window.github_token ||
+                        window.GITHUB_PAT ||
+                        window.github_pat
+                    );
+                } catch (e) {}
+            }
+
+            const keys = [
+                'github_token',
+                'github_pat',
+                'PAT',
+                'pat',
+                'gh_token',
+                'video_portal_github_token',
+                'portal_github_token'
+            ];
+
+            if (!token) {
+                for (const key of keys) {
+                    try {
+                        const lsVal = normalizeTokenValue(localStorage.getItem(key));
+                        if (lsVal) {
+                            token = lsVal;
+                            break;
+                        }
+                    } catch (e) {}
+                    try {
+                        const ssVal = normalizeTokenValue(sessionStorage.getItem(key));
+                        if (ssVal) {
+                            token = ssVal;
+                            break;
+                        }
+                    } catch (e) {}
+                }
+            }
+
+            if (token) {
+                try {
+                    localStorage.setItem('github_token', token);
+                    sessionStorage.setItem('github_token', token);
+                } catch (e) {}
+
+                if (typeof GitHubSync !== 'undefined') {
+                    GitHubSync._cachedToken = token;
+                }
+
+                if (typeof PortalConfig !== 'undefined') {
+                    if (!PortalConfig.token) PortalConfig.token = token;
+                    if (typeof PortalConfig.setToken === 'function') {
+                        try { PortalConfig.setToken(token); } catch (e) {}
+                    }
+                }
+            }
+
+            return token;
+        }
+
         function syncFixedStudioTagsUI() {
             document.querySelectorAll('#fixedStudioTagsRow .tag-pill[data-fixed-studio]').forEach(el => {
                 const tagName = el.getAttribute('data-fixed-studio');
@@ -620,6 +710,7 @@
         }
 
         async function saveMediabookTrailerEntry({ title, streamUrl, thumbnail, trailerUrl }) {
+            ensurePortalGitHubToken();
             const cleanTrailer = String(trailerUrl || '').trim();
             if (!cleanTrailer) return;
 
@@ -679,6 +770,7 @@
         }
 
         document.addEventListener('DOMContentLoaded', async () => {
+            ensurePortalGitHubToken();
             await StorageDB.initDB();
             await loadStudioTagsFromCategoryJson();
             renderModelTags();
@@ -712,6 +804,7 @@
 
             document.getElementById('streamForm').addEventListener('submit', async (e) => {
                 e.preventDefault();
+                ensurePortalGitHubToken();
                 const title = document.getElementById('streamTitle').value.trim();
                 const url = document.getElementById('streamUrl').value.trim();
                 let thumbnail = document.getElementById('streamThumbnail').value.trim();
@@ -756,72 +849,3 @@
                     models: selectedModels,
                     studios: selectedStudios,
                     type: 'stream',
-                    createdAt: Date.now()
-                });
-
-                const syncSuccess = await StorageDB.saveStreams(streams, true);
-
-                if (syncSuccess) {
-                    window.location.href = '../index.html';
-                } else {
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Save Stream';
-                    alert('Stream saved locally, but GitHub sync failed! Please verify your token in localStorage.');
-                }
-            });
-        });
-
-        function renderModelTags() {
-            let models = StorageDB.getModels() || [];
-            const container = document.getElementById('modelTagsList');
-
-            if (!models || models.length === 0) {
-                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No models in directory</span>`;
-                document.getElementById('modelAZBar').innerHTML = '';
-                return;
-            }
-
-            models.sort((a, b) => a.name.localeCompare(b.name));
-
-            buildAZBar('modelAZBar', models, modelLetterFilter, (selectedLetter) => {
-                modelLetterFilter = selectedLetter;
-                renderModelTags();
-            });
-
-            let filteredModels = models;
-            if (modelLetterFilter !== 'ALL') {
-                filteredModels = filteredModels.filter(m => m.name.trim().charAt(0).toUpperCase() === modelLetterFilter);
-            }
-            if (modelSearchQuery) {
-                filteredModels = filteredModels.filter(m => m.name && m.name.toLowerCase().includes(modelSearchQuery));
-            }
-
-            container.innerHTML = '';
-
-            if (filteredModels.length === 0) {
-                const emptyMsg = modelSearchQuery
-                    ? `No models matching '${modelSearchQuery}'`
-                    : `No models starting with '${modelLetterFilter}'`;
-                container.innerHTML += `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
-                return;
-            }
-
-            filteredModels.forEach(model => {
-                const tag = document.createElement('div');
-                tag.className = `tag-pill ${selectedModels.includes(model.name) ? 'selected' : ''}`;
-                tag.textContent = model.name;
-
-                tag.onclick = () => {
-                    if (selectedModels.includes(model.name)) {
-                        selectedModels = selectedModels.filter(m => m !== model.name);
-                    } else {
-                        selectedModels.push(model.name);
-                    }
-                    renderModelTags();
-                };
-                container.appendChild(tag);
-            });
-        }
-    </script>
-</body>
-</html>
