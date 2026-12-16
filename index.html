@@ -283,6 +283,25 @@
             border-radius: 12px;
         }
 
+        .mondrian-thumb video.inline-hover-video {
+            width: 100% !important;
+            height: 100% !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: fill !important;
+            object-position: center !important;
+            display: block !important;
+            border-radius: 12px !important;
+        }
+
+        @media(max-width: 500px) {
+            .mondrian-thumb video.inline-hover-video {
+                border-radius: 6px !important;
+                object-fit: cover !important;
+                object-position: left center !important;
+            }
+        }
+
         .mondrian-overlay {
             position: absolute;
             bottom: 0;
@@ -555,8 +574,63 @@
             
                 grid.appendChild(card);
 
+                const applyThumbnailFitToVideo = (videoEl) => {
+                    if (!videoEl) return;
+                    const thumbEl = card.querySelector('.mondrian-thumb');
+                    const imgEl = card.querySelector('.mondrian-thumb img.lazy-thumb');
+                    const boxW = (thumbEl && thumbEl.clientWidth) || card.clientWidth || 0;
+                    const boxH = (thumbEl && thumbEl.clientHeight) || card.clientHeight || 0;
+                    const boxRatio = (boxW > 0 && boxH > 0) ? (boxW / boxH) : 1;
+
+                    let targetRatio = boxRatio;
+                    if (videoEl.videoWidth && videoEl.videoHeight) {
+                        targetRatio = videoEl.videoWidth / videoEl.videoHeight;
+                    } else if (imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
+                        targetRatio = imgEl.naturalWidth / imgEl.naturalHeight;
+                    }
+
+                    const isMobileViewport = window.innerWidth <= 500;
+                    if (isMobileViewport) {
+                        videoEl.style.objectFit = 'cover';
+                        videoEl.style.objectPosition = 'left center';
+                        videoEl.style.borderRadius = '6px';
+                    } else {
+                        const ratioDiff = Math.abs(targetRatio - boxRatio) / Math.max(boxRatio, 0.01);
+                        videoEl.style.objectFit = ratioDiff > 0.65 ? 'cover' : 'fill';
+                        videoEl.style.objectPosition = 'center';
+                        videoEl.style.borderRadius = '12px';
+                    }
+                    videoEl.style.width = '100%';
+                    videoEl.style.height = '100%';
+                };
+
+                const syncInlinePreviewFit = () => {
+                    const thumbEl = card.querySelector('.mondrian-thumb');
+                    if (!thumbEl) return;
+                    const existingVideo = thumbEl.querySelector('video.inline-hover-video');
+                    if (existingVideo) {
+                        applyThumbnailFitToVideo(existingVideo);
+                        if (!existingVideo._thumbFitBound) {
+                            existingVideo._thumbFitBound = true;
+                            existingVideo.addEventListener('loadedmetadata', () => applyThumbnailFitToVideo(existingVideo));
+                        }
+                    }
+                };
+
                 if (typeof InlineVideoPreview !== 'undefined') {
                     InlineVideoPreview.attach(card, stream);
+                    card.addEventListener('mouseenter', () => {
+                        syncInlinePreviewFit();
+                        window.setTimeout(syncInlinePreviewFit, 200);
+                        window.setTimeout(syncInlinePreviewFit, 450);
+                    });
+                    if (typeof MutationObserver !== 'undefined') {
+                        const thumbTarget = card.querySelector('.mondrian-thumb');
+                        if (thumbTarget) {
+                            const observer = new MutationObserver(() => syncInlinePreviewFit());
+                            observer.observe(thumbTarget, { childList: true, subtree: true });
+                        }
+                    }
                 }
 
                 if (stream.thumbnail) {
@@ -573,6 +647,7 @@
                                     card.className = 'mondrian-card square';
                                 }
                             }
+                            syncInlinePreviewFit();
                         };
                         
                         if (img.complete) {
