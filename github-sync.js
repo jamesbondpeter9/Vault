@@ -3,12 +3,9 @@ class GitHubSync {
     static _cachedToken = null;
 
     static _cleanToken(raw) {
-        if (!raw) return null;
-        if (typeof raw === 'string') {
-            const trimmed = raw.trim().replace(/^["']|["']$/g, '');
-            return trimmed || null;
-        }
-        return null;
+        if (!raw || typeof raw !== 'string') return null;
+        const cleaned = raw.trim().replace(/^["']|["']$/g, '');
+        return cleaned || null;
     }
 
     static _resolveToken() {
@@ -51,16 +48,16 @@ class GitHubSync {
             ];
             for (const key of storageKeys) {
                 try {
-                    const lsVal = this._cleanToken(localStorage.getItem(key));
-                    if (lsVal) {
-                        token = lsVal;
+                    const lsToken = this._cleanToken(localStorage.getItem(key));
+                    if (lsToken) {
+                        token = lsToken;
                         break;
                     }
                 } catch (e) {}
                 try {
-                    const ssVal = this._cleanToken(sessionStorage.getItem(key));
-                    if (ssVal) {
-                        token = ssVal;
+                    const ssToken = this._cleanToken(sessionStorage.getItem(key));
+                    if (ssToken) {
+                        token = ssToken;
                         break;
                     }
                 } catch (e) {}
@@ -98,20 +95,20 @@ class GitHubSync {
 
     static async _fetchWithTokenFallback(url, token, options = {}) {
         const schemes = this._getAuthSchemes(token);
-        let lastResponse = null;
+        let lastRes = null;
 
         for (let i = 0; i < schemes.length; i++) {
             const headers = Object.assign({}, options.headers || {}, {
                 'Authorization': schemes[i]
             });
             const res = await fetch(url, Object.assign({}, options, { headers }));
-            lastResponse = res;
+            lastRes = res;
             if (res.status !== 401 || i === schemes.length - 1) {
                 return res;
             }
         }
 
-        return lastResponse;
+        return lastRes;
     }
 
     static async saveFile(filePath, fileContent, commitMessage = null) {
@@ -317,22 +314,25 @@ class GitHubSync {
         return JSON.parse(decodedString);
     }
 
+    static async _getCurrentFileSha(apiUrl, token, branch) {
+        const query = branch ? `?ref=${encodeURIComponent(branch)}` : '';
+        const getRes = await this._fetchWithTokenFallback(`${apiUrl}${query}`, token);
+        if (getRes && getRes.ok) {
+            const getData = await getRes.json();
+            return getData.sha || null;
+        }
+        return null;
+    }
+
     static async pushToGitHub(owner, repo, branch, token, filePath, fileContent, commitMessage) {
         const resolvedToken = token || this._resolveToken();
         const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}`;
 
         try {
-            let sha = null;
-            const getRes = await this._fetchWithTokenFallback(apiUrl, resolvedToken);
-            
-            if (getRes && getRes.ok) {
-                const getData = await getRes.json();
-                sha = getData.sha;
-            }
-
+            let sha = await this._getCurrentFileSha(apiUrl, resolvedToken, branch);
             const base64Content = btoa(unescape(encodeURIComponent(fileContent)));
 
-            const putRes = await this._fetchWithTokenFallback(apiUrl, resolvedToken, {
+            let putRes = await this._fetchWithTokenFallback(apiUrl, resolvedToken, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json'
@@ -345,11 +345,27 @@ class GitHubSync {
                 })
             });
 
+            if (putRes && (putRes.status === 409 || putRes.status === 422)) {
+                sha = await this._getCurrentFileSha(apiUrl, resolvedToken, branch);
+                putRes = await this._fetchWithTokenFallback(apiUrl, resolvedToken, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        message: commitMessage,
+                        content: base64Content,
+                        sha: sha,
+                        branch: branch
+                    })
+                });
+            }
+
             if (putRes && putRes.ok) {
                 console.log(`Successfully synced ${filePath} to GitHub!`);
                 return true;
             } else {
-                const errData = putRes ? await putRes.json() : {};
+                const errData = putRes ? await putRes.json().catch(() => ({})) : {};
                 console.error(`GitHub API commit error for ${filePath}:`, errData.message || (putRes && putRes.status));
                 return false;
             }
