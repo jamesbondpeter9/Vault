@@ -232,6 +232,7 @@
         (function () {
             const CACHE_KEY = 'video_portal_mediabook_cache_v1';
             const OVERRIDE_KEY = 'video_portal_mediabook_overrides_v1';
+            const REFERRER_POLICIES = ['no-referrer', 'origin', 'strict-origin-when-cross-origin', ''];
             let entries = [];
 
             function readStorageArray(key) {
@@ -339,20 +340,93 @@
                 if (!url) return;
                 stopTestVideo();
                 const v = document.createElement('video');
-                v.referrerPolicy = 'no-referrer';
-                v.src = url;
                 v.muted = true;
+                v.defaultMuted = true;
                 v.loop = true;
                 v.playsInline = true;
-                v.autoplay = true;
-                v.addEventListener('loadedmetadata', () => {
-                    if (start > 0 && Number.isFinite(v.duration)) {
-                        try { v.currentTime = Math.min(start, Math.max(0, v.duration - 0.5)); } catch (e) {}
+                v.setAttribute('playsinline', '');
+                v.setAttribute('webkit-playsinline', '');
+                v.preload = 'auto';
+                v.style.zIndex = '2';
+
+                let policyIndex = 0;
+                let hasStarted = false;
+                let waitingForSeek = false;
+
+                const startPlayback = () => {
+                    if (hasStarted || previewVideo !== v) return;
+                    hasStarted = true;
+                    const p = v.play();
+                    if (p && typeof p.catch === 'function') {
+                        p.catch(() => {});
                     }
-                    v.play().catch(() => {});
-                }, { once: true });
+                };
+
+                const loadWithPolicy = () => {
+                    hasStarted = false;
+                    waitingForSeek = false;
+                    const policy = REFERRER_POLICIES[policyIndex];
+                    if (policy) {
+                        v.referrerPolicy = policy;
+                    } else {
+                        v.removeAttribute('referrerpolicy');
+                    }
+                    try {
+                        v.pause();
+                        v.removeAttribute('src');
+                        v.load();
+                        v.src = url;
+                        v.load();
+                    } catch (e) {}
+                };
+
+                v.addEventListener('loadedmetadata', () => {
+                    if (previewVideo !== v) return;
+                    if (start > 0 && Number.isFinite(v.duration) && v.duration > 0) {
+                        const target = Math.min(start, Math.max(0, v.duration - 0.5));
+                        if (target > 0) {
+                            waitingForSeek = true;
+                            try {
+                                v.currentTime = target;
+                                return;
+                            } catch (e) {
+                                waitingForSeek = false;
+                            }
+                        }
+                    }
+                    if (v.readyState >= 2) {
+                        startPlayback();
+                    }
+                });
+
+                v.addEventListener('seeked', () => {
+                    if (previewVideo !== v) return;
+                    waitingForSeek = false;
+                    if (v.readyState >= 2) {
+                        startPlayback();
+                    }
+                });
+
+                v.addEventListener('canplay', () => {
+                    if (previewVideo !== v) return;
+                    if (!waitingForSeek) {
+                        startPlayback();
+                    }
+                });
+
+                v.addEventListener('error', () => {
+                    if (previewVideo !== v) return;
+                    policyIndex += 1;
+                    if (policyIndex < REFERRER_POLICIES.length) {
+                        loadWithPolicy();
+                    } else {
+                        stopTestVideo();
+                    }
+                });
+
                 testBox.appendChild(v);
                 previewVideo = v;
+                loadWithPolicy();
             });
 
             testBox.addEventListener('mouseleave', stopTestVideo);
