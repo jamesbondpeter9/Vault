@@ -142,45 +142,6 @@
             overflow: hidden;
         }
 
-        .split-preview-grid {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr);
-            grid-template-rows: repeat(2, minmax(0, 1fr));
-            width: 100%;
-            height: 100%;
-            min-height: 480px;
-            gap: 4px;
-            background: #000;
-            border-radius: 20px;
-            overflow: hidden;
-        }
-
-        .split-preview-pane {
-            position: relative;
-            width: 100%;
-            height: 100%;
-            min-height: 238px;
-            overflow: hidden;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: #000;
-        }
-
-        .split-preview-label {
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            z-index: 4;
-            padding: 3px 8px;
-            border-radius: 6px;
-            font-size: 0.7rem;
-            font-weight: 700;
-            color: #fff;
-            background: rgba(0, 0, 0, 0.7);
-            pointer-events: none;
-        }
-
         .tag-section-wrapper {
             margin-bottom: 16px;
         }
@@ -661,53 +622,8 @@
             });
         }
 
-        function ensureGitHubSyncTokenBridge() {
-            try {
-                const tokenKeys = [
-                    'github_token',
-                    'portal_github_token',
-                    'video_portal_github_token',
-                    'gh_token',
-                    'GITHUB_TOKEN'
-                ];
-                let resolvedToken = '';
-                for (const key of tokenKeys) {
-                    const val = localStorage.getItem(key) || sessionStorage.getItem(key);
-                    if (val && typeof val === 'string' && val.trim()) {
-                        resolvedToken = val.trim();
-                        break;
-                    }
-                }
-                if (!resolvedToken && typeof PortalConfig !== 'undefined' && typeof PortalConfig.getToken === 'function') {
-                    const cfgToken = PortalConfig.getToken();
-                    if (cfgToken && typeof cfgToken === 'string' && cfgToken.trim()) {
-                        resolvedToken = cfgToken.trim();
-                    }
-                }
-                if (resolvedToken) {
-                    for (const key of tokenKeys) {
-                        if (!localStorage.getItem(key)) {
-                            localStorage.setItem(key, resolvedToken);
-                        }
-                    }
-                }
-                if (typeof PortalConfig !== 'undefined' && typeof PortalConfig.getToken !== 'function' && resolvedToken) {
-                    PortalConfig.getToken = () => resolvedToken;
-                }
-            } catch (e) {}
-        }
-
         document.addEventListener('DOMContentLoaded', async () => {
-            ensureGitHubSyncTokenBridge();
-
-            if (typeof StorageDB !== 'undefined' && typeof StorageDB.initDB === 'function') {
-                try {
-                    await StorageDB.initDB();
-                } catch (e) {
-                    console.warn('StorageDB init error:', e);
-                }
-            }
-
+            await StorageDB.initDB();
             await loadStudioTagsFromCategoryJson();
             renderModelTags();
 
@@ -724,30 +640,24 @@
                 }
             }
 
-            function cleanupExistingPreviewVideos() {
-                previewContainer.querySelectorAll('video').forEach((existingVideo) => {
+            function renderInlineTrailerPreview(trailerUrl, fallbackThumb) {
+                destroyPreviewHls();
+                if (!trailerUrl) return;
+
+                if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.isSafeMediaUrl === 'function' && !InlineVideoPreview.isSafeMediaUrl(trailerUrl)) {
+                    return;
+                }
+
+                const existingVideo = previewContainer.querySelector('video');
+                if (existingVideo) {
                     try {
                         existingVideo.pause();
                         existingVideo.removeAttribute('src');
                         existingVideo.load();
                     } catch {}
                     existingVideo.remove();
-                });
-            }
-
-            function resolveYouTubeThumb(url, thumb) {
-                if (thumb) return thumb;
-                if (url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
-                    let ytId = '';
-                    if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
-                    else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
-                    else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
-                    if (ytId) return `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
                 }
-                return '';
-            }
 
-            function createTrailerVideoElement(trailerUrl, fallbackThumb) {
                 const video = document.createElement('video');
                 video.muted = true;
                 video.defaultMuted = true;
@@ -758,7 +668,7 @@
                 video.setAttribute('playsinline', '');
                 video.setAttribute('webkit-playsinline', '');
                 video.preload = 'auto';
-                video.style.cssText = 'position:relative;width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:16px;background:#000;z-index:2;';
+                video.style.cssText = 'position:relative;width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:20px;background:#000;z-index:2;';
                 if (fallbackThumb) {
                     video.poster = fallbackThumb;
                 }
@@ -783,54 +693,6 @@
                     if (p && typeof p.catch === 'function') p.catch(() => {});
                 }
 
-                return video;
-            }
-
-            function renderInlineTrailerPreview(trailerUrl, fallbackThumb) {
-                destroyPreviewHls();
-                if (!trailerUrl) return;
-
-                if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.isSafeMediaUrl === 'function' && !InlineVideoPreview.isSafeMediaUrl(trailerUrl)) {
-                    return;
-                }
-
-                cleanupExistingPreviewVideos();
-
-                if (fallbackThumb) {
-                    const splitGrid = document.createElement('div');
-                    splitGrid.className = 'split-preview-grid';
-
-                    const thumbPane = document.createElement('div');
-                    thumbPane.className = 'split-preview-pane';
-                    const thumbLabel = document.createElement('span');
-                    thumbLabel.className = 'split-preview-label';
-                    thumbLabel.textContent = 'Thumbnail';
-                    const thumbImg = document.createElement('img');
-                    thumbImg.src = fallbackThumb;
-                    thumbImg.alt = 'Thumbnail Preview';
-                    thumbImg.style.cssText = 'width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:16px;background:#000;';
-                    thumbPane.appendChild(thumbLabel);
-                    thumbPane.appendChild(thumbImg);
-
-                    const trailerPane = document.createElement('div');
-                    trailerPane.className = 'split-preview-pane';
-                    const trailerLabel = document.createElement('span');
-                    trailerLabel.className = 'split-preview-label';
-                    trailerLabel.textContent = 'Trailer';
-                    const video = createTrailerVideoElement(trailerUrl, fallbackThumb);
-                    trailerPane.appendChild(trailerLabel);
-                    trailerPane.appendChild(video);
-
-                    splitGrid.appendChild(thumbPane);
-                    splitGrid.appendChild(trailerPane);
-
-                    previewContainer.innerHTML = '';
-                    previewContainer.appendChild(splitGrid);
-                    return;
-                }
-
-                const video = createTrailerVideoElement(trailerUrl, fallbackThumb);
-                video.style.borderRadius = '20px';
                 previewContainer.innerHTML = '';
                 previewContainer.appendChild(video);
             }
@@ -841,15 +703,27 @@
                 let trailer = trailerInput ? trailerInput.value.trim() : '';
 
                 if (trailer && (!/youtube\.com|youtu\.be|player\.vimeo\.com|<iframe/i.test(trailer))) {
-                    const autoThumb = resolveYouTubeThumb(url, thumb);
+                    let autoThumb = thumb;
+                    if (!autoThumb && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
+                        let ytId = '';
+                        if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
+                        else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
+                        else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
+                        if (ytId) autoThumb = `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
+                    }
                     renderInlineTrailerPreview(trailer, autoThumb);
                     return;
                 }
 
                 destroyPreviewHls();
-                cleanupExistingPreviewVideos();
 
-                thumb = resolveYouTubeThumb(url, thumb);
+                if (!thumb && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
+                    let ytId = '';
+                    if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
+                    else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
+                    else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
+                    if (ytId) thumb = `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
+                }
 
                 if (thumb) {
                     previewContainer.innerHTML = `<img src="${thumb}" alt="Preview" style="width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:20px;background:#000;">`;
@@ -866,8 +740,6 @@
 
             document.getElementById('streamForm').addEventListener('submit', async (e) => {
                 e.preventDefault();
-                ensureGitHubSyncTokenBridge();
-
                 const title = document.getElementById('streamTitle').value.trim();
                 const url = document.getElementById('streamUrl').value.trim();
                 const trailerUrl = trailerInput ? trailerInput.value.trim() : '';
@@ -876,9 +748,7 @@
                 if (!title || !url) return;
 
                 // Unique title constraint check (prevent duplicate title names)
-                const streams = (typeof StorageDB !== 'undefined' && typeof StorageDB.getStreams === 'function'
-                    ? StorageDB.getStreams()
-                    : []) || [];
+                const streams = StorageDB.getStreams() || [];
                 const isDuplicate = streams.some(s => s.title && s.title.trim().toLowerCase() === title.toLowerCase());
                 if (isDuplicate) {
                     alert('A stream with this title already exists. Please choose a unique stream title.');
@@ -897,7 +767,7 @@
                 const submitBtn = document.getElementById('saveStreamBtn');
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Syncing to GitHub...';
-
+                
                 streams.push({
                     title,
                     url,
@@ -909,25 +779,7 @@
                     createdAt: Date.now()
                 });
 
-                let syncSuccess = false;
-                try {
-                    if (typeof StorageDB !== 'undefined' && typeof StorageDB.saveStreams === 'function') {
-                        syncSuccess = await StorageDB.saveStreams(streams, true);
-                    } else {
-                        localStorage.setItem('video_portal_streams_db', JSON.stringify(streams));
-                        if (typeof GitHubSync !== 'undefined' && typeof GitHubSync.triggerAutoSync === 'function') {
-                            syncSuccess = await GitHubSync.triggerAutoSync(true);
-                        } else {
-                            syncSuccess = true;
-                        }
-                    }
-                } catch (syncErr) {
-                    console.warn('GitHubSync error during stream save:', syncErr);
-                    try {
-                        localStorage.setItem('video_portal_streams_db', JSON.stringify(streams));
-                    } catch (storageErr) {}
-                    syncSuccess = false;
-                }
+                const syncSuccess = await StorageDB.saveStreams(streams, true);
 
                 if (syncSuccess) {
                     window.location.href = '../index.html';
@@ -940,9 +792,7 @@
         });
 
         function renderModelTags() {
-            let models = (typeof StorageDB !== 'undefined' && typeof StorageDB.getModels === 'function'
-                ? StorageDB.getModels()
-                : []) || [];
+            let models = StorageDB.getModels() || [];
             const container = document.getElementById('modelTagsList');
 
             if (!models || models.length === 0) {
