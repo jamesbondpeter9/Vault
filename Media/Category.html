@@ -1158,6 +1158,15 @@
 
             currentPage = 1;
             closeAddThumbModal();
+
+            if (!activeSubhead) {
+                const dedicatedId = String(titleVal || newItem.id || createdAt);
+                const thumbId = encodeURIComponent(dedicatedId);
+                const baseUrl = window.location.href.split('#')[0].split('?')[0];
+                window.location.href = `${baseUrl}?thumbId=${thumbId}&feature=0`;
+                return;
+            }
+
             renderPortalStreams();
         }
 
