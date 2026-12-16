@@ -777,7 +777,53 @@
                 }
             }
 
-            function renderInlineTrailerPreview(trailerUrl, fallbackThumb) {
+            function isLikelyHlsUrl(candidateUrl) {
+                if (!candidateUrl || typeof candidateUrl !== 'string') return false;
+                if (/\.m3u8(\?|#|$)/i.test(candidateUrl) || candidateUrl.toLowerCase().includes('.m3u8')) {
+                    return true;
+                }
+                try {
+                    const parsed = new URL(candidateUrl, window.location.href);
+                    for (const [key, val] of parsed.searchParams.entries()) {
+                        if (/\.m3u8(\?|#|$)/i.test(val) || /m3u8|hls|manifest/i.test(key) && /\.m3u8/i.test(val)) {
+                            return true;
+                        }
+                    }
+                } catch (_) {}
+                return false;
+            }
+
+            function ensureHlsJsLoaded() {
+                if (window.Hls) return Promise.resolve(window.Hls);
+                if (window.__trailerPreviewHlsPromise) return window.__trailerPreviewHlsPromise;
+                const cdnUrls = [
+                    'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js',
+                    'https://unpkg.com/hls.js@1.5.17/dist/hls.min.js'
+                ];
+                window.__trailerPreviewHlsPromise = new Promise((resolve) => {
+                    let idx = 0;
+                    const tryNext = () => {
+                        if (window.Hls) {
+                            resolve(window.Hls);
+                            return;
+                        }
+                        if (idx >= cdnUrls.length) {
+                            resolve(null);
+                            return;
+                        }
+                        const script = document.createElement('script');
+                        script.src = cdnUrls[idx++];
+                        script.async = true;
+                        script.onload = () => resolve(window.Hls || null);
+                        script.onerror = tryNext;
+                        document.head.appendChild(script);
+                    };
+                    tryNext();
+                });
+                return window.__trailerPreviewHlsPromise;
+            }
+
+            async function renderInlineTrailerPreview(trailerUrl, fallbackThumb) {
                 if (!trailerPane) return;
                 if (!trailerUrl) {
                     clearTrailerPaneMedia();
@@ -827,6 +873,7 @@
                 video.autoplay = true;
                 video.playsInline = true;
                 video.controls = true;
+                video.crossOrigin = 'anonymous';
                 video.setAttribute('playsinline', '');
                 video.setAttribute('webkit-playsinline', '');
                 video.preload = 'auto';
@@ -835,35 +882,85 @@
                     video.poster = fallbackThumb;
                 }
 
-                video.addEventListener('error', () => {
-                    if (activeTrailerKey === renderKey) {
-                        setTrailerPaneMessage('Unable to load trailer stream');
-                    }
-                });
-
                 const attemptPlay = () => {
                     const p = video.play();
                     if (p && typeof p.catch === 'function') p.catch(() => {});
                 };
 
-                const isHls = /\.m3u8(\?|#|$)/i.test(trailerUrl) || trailerUrl.includes('.m3u8');
-                if (isHls && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
-                    const hls = new window.Hls({
-                        enableWorker: true,
-                        lowLatencyMode: false,
-                        maxBufferLength: 12,
-                        maxMaxBufferLength: 24
-                    });
-                    previewHls = hls;
-                    hls.on(window.Hls.Events.ERROR, (_, data) => {
-                        if (data && data.fatal && activeTrailerKey === renderKey) {
-                            setTrailerPaneMessage('HLS trailer playback failed');
+                const isHls = isLikelyHlsUrl(trailerUrl);
+                if (isHls) {
+                    const HlsLib = window.Hls || await ensureHlsJsLoaded();
+                    if (activeTrailerKey !== renderKey) return;
+
+                    if (HlsLib && HlsLib.isSupported()) {
+                        const hls = new HlsLib({
+                            enableWorker: true,
+                            lowLatencyMode: false,
+                            maxBufferLength: 12,
+                            maxMaxBufferLength: 24,
+                            xhrSetup: (xhr) => {
+                                xhr.withCredentials = false;
+                            }
+                        });
+                        previewHls = hls;
+                        let retriedWithoutCors = false;
+                        hls.on(HlsLib.Events.ERROR, (_, data) => {
+                            if (!data || !data.fatal || activeTrailerKey !== renderKey) return;
+                            if (!retriedWithoutCors && data.type === HlsLib.ErrorTypes.NETWORK_ERROR) {
+                                retriedWithoutCors = true;
+                                try { hls.destroy(); } catch {}
+                                video.removeAttribute('crossorigin');
+                                const fallbackHls = new HlsLib({
+                                    enableWorker: true,
+                                    lowLatencyMode: false,
+                                    maxBufferLength: 12,
+                                    maxMaxBufferLength: 24
+                                });
+                                previewHls = fallbackHls;
+                                fallbackHls.on(HlsLib.Events.ERROR, (__, errData) => {
+                                    if (errData && errData.fatal && activeTrailerKey === renderKey) {
+                                        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                                            video.src = trailerUrl;
+                                            attemptPlay();
+                                        } else {
+                                            setTrailerPaneMessage('HLS trailer stream failed to load (check CORS or .m3u8 URL)');
+                                        }
+                                    }
+                                });
+                                fallbackHls.loadSource(trailerUrl);
+                                fallbackHls.attachMedia(video);
+                                fallbackHls.on(HlsLib.Events.MANIFEST_PARSED, attemptPlay);
+                                return;
+                            }
+                            if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                                video.src = trailerUrl;
+                                attemptPlay();
+                            } else {
+                                setTrailerPaneMessage('HLS trailer playback failed');
+                            }
+                        });
+                        hls.loadSource(trailerUrl);
+                        hls.attachMedia(video);
+                        hls.on(HlsLib.Events.MANIFEST_PARSED, attemptPlay);
+                    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                        video.src = trailerUrl;
+                        video.addEventListener('loadedmetadata', attemptPlay, { once: true });
+                        video.addEventListener('error', () => {
+                            if (activeTrailerKey === renderKey) {
+                                setTrailerPaneMessage('Unable to load HLS trailer stream');
+                            }
+                        });
+                        attemptPlay();
+                    } else {
+                        setTrailerPaneMessage('HLS (.m3u8) is not supported in this browser');
+                    }
+                } else {
+                    video.removeAttribute('crossorigin');
+                    video.addEventListener('error', () => {
+                        if (activeTrailerKey === renderKey) {
+                            setTrailerPaneMessage('Unable to load trailer stream');
                         }
                     });
-                    hls.loadSource(trailerUrl);
-                    hls.attachMedia(video);
-                    hls.on(window.Hls.Events.MANIFEST_PARSED, attemptPlay);
-                } else {
                     video.src = trailerUrl;
                     video.addEventListener('loadedmetadata', attemptPlay, { once: true });
                     attemptPlay();
@@ -927,6 +1024,105 @@
                 }
             }
 
+            function resolveGitHubToken() {
+                const tokenKeys = [
+                    'github_token',
+                    'gh_token',
+                    'GITHUB_TOKEN',
+                    'portal_github_token',
+                    'video_portal_github_token',
+                    'sync_github_token',
+                    'ghp_token'
+                ];
+                let foundToken = '';
+                for (const k of tokenKeys) {
+                    try {
+                        const lsVal = (localStorage.getItem(k) || '').trim();
+                        if (lsVal) {
+                            foundToken = lsVal;
+                            break;
+                        }
+                    } catch (_) {}
+                }
+                if (!foundToken) {
+                    for (const k of tokenKeys) {
+                        try {
+                            const ssVal = (sessionStorage.getItem(k) || '').trim();
+                            if (ssVal) {
+                                foundToken = ssVal;
+                                break;
+                            }
+                        } catch (_) {}
+                    }
+                }
+                if (!foundToken && window.PORTAL_CONFIG && typeof window.PORTAL_CONFIG === 'object') {
+                    foundToken = (window.PORTAL_CONFIG.githubToken || window.PORTAL_CONFIG.GITHUB_TOKEN || window.PORTAL_CONFIG.token || '').trim();
+                }
+                if (foundToken) {
+                    try {
+                        if (!localStorage.getItem('github_token')) {
+                            localStorage.setItem('github_token', foundToken);
+                        }
+                    } catch (_) {}
+                    if (window.GitHubSync && typeof window.GitHubSync.setToken === 'function') {
+                        try { window.GitHubSync.setToken(foundToken); } catch (_) {}
+                    }
+                }
+                return foundToken;
+            }
+
+            async function attemptGitHubSyncWithRecovery(streamsList) {
+                resolveGitHubToken();
+                let synced = false;
+                try {
+                    synced = await StorageDB.saveStreams(streamsList, true);
+                } catch (_) {
+                    synced = false;
+                }
+                if (synced) return true;
+
+                if (window.GitHubSync && typeof window.GitHubSync.syncStreams === 'function') {
+                    try {
+                        const res = await window.GitHubSync.syncStreams(streamsList);
+                        if (res === true || (res && res.ok)) return true;
+                    } catch (_) {}
+                }
+
+                let enteredToken = '';
+                try {
+                    enteredToken = window.prompt('GitHub sync failed. Enter your GitHub Personal Access Token (saved to localStorage) to retry sync, or click Cancel to keep saved locally:') || '';
+                } catch (_) {
+                    enteredToken = '';
+                }
+                enteredToken = enteredToken.trim();
+                if (!enteredToken) return false;
+
+                try {
+                    localStorage.setItem('github_token', enteredToken);
+                    localStorage.setItem('gh_token', enteredToken);
+                    localStorage.setItem('portal_github_token', enteredToken);
+                } catch (_) {}
+                if (window.GitHubSync && typeof window.GitHubSync.setToken === 'function') {
+                    try { window.GitHubSync.setToken(enteredToken); } catch (_) {}
+                }
+
+                try {
+                    synced = await StorageDB.saveStreams(streamsList, true);
+                } catch (_) {
+                    synced = false;
+                }
+                if (synced) return true;
+
+                if (window.GitHubSync && typeof window.GitHubSync.syncStreams === 'function') {
+                    try {
+                        const res = await window.GitHubSync.syncStreams(streamsList);
+                        if (res === true || (res && res.ok)) return true;
+                    } catch (_) {}
+                }
+
+                return false;
+            }
+
             urlInput.addEventListener('input', updateThumbPreview);
             thumbInput.addEventListener('input', updateThumbPreview);
             if (trailerInput) {
@@ -974,7 +1170,7 @@
                     createdAt: Date.now()
                 });
 
-                const syncSuccess = await StorageDB.saveStreams(streams, true);
+                const syncSuccess = await attemptGitHubSyncWithRecovery(streams);
 
                 if (syncSuccess) {
                     window.location.href = '../index.html';
