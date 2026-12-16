@@ -187,37 +187,9 @@ class GitHubSync {
         let dbData = {};
 
         // ==========================================
-        // SECTION MEDIABOOK: MEDIABOOK SECTION (Media/mediabook.json)
-        // ==========================================
-        if (
-            pathname.includes('/media/mediabook.html') ||
-            pathname.endsWith('/mediabook.html') ||
-            href.includes('/media/mediabook.html') ||
-            href.includes('mediabook.html')
-        ) {
-            jsonFilename = 'Media/mediabook.json';
-            dbData = { trailers: [] };
-            const readMediabookStorage = (key) => {
-                try {
-                    const raw = localStorage.getItem(key);
-                    if (!raw) return [];
-                    const parsed = JSON.parse(raw);
-                    if (Array.isArray(parsed)) return parsed;
-                    if (parsed && Array.isArray(parsed.trailers)) return parsed.trailers;
-                    if (parsed && Array.isArray(parsed.items)) return parsed.items;
-                    return [];
-                } catch (e) {
-                    return [];
-                }
-            };
-            const overrideTrailers = readMediabookStorage('video_portal_mediabook_overrides_v1');
-            const cachedTrailers = readMediabookStorage('video_portal_mediabook_cache_v1');
-            dbData.trailers = overrideTrailers.length > 0 ? overrideTrailers : cachedTrailers;
-        }
-        // ==========================================
         // SECTION 0: CATEGORY SECTION (Media/category.json)
         // ==========================================
-        else if (
+        if (
             pathname.includes('/media/category.html') ||
             pathname.endsWith('/category.html') ||
             href.includes('/media/category.html') ||
