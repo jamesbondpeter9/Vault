@@ -862,14 +862,44 @@
             return [];
         }
 
+        function getAllKnownSubheadIdsAndTitles() {
+            const subheadKeys = new Set();
+            const currentJson = loadCachedCategoryJson();
+            if (currentJson && Array.isArray(currentJson.studio)) {
+                currentJson.studio.forEach((entry) => {
+                    if (entry && Array.isArray(entry.subhead)) {
+                        entry.subhead.forEach((sub) => {
+                            if (sub && sub.id) subheadKeys.add(String(sub.id).trim().toLowerCase());
+                            if (sub && sub.title) subheadKeys.add(String(sub.title).trim().toLowerCase());
+                        });
+                    }
+                });
+            }
+            return subheadKeys;
+        }
+
         function getJsonFrontPageItems() {
             const currentJson = loadCachedCategoryJson();
-            return currentJson.studio.map((entry, idx) => ({
-                id: entry.id || `studio_${idx}`,
-                title: entry.title || '',
-                thumbnail: entry.thumbnail || '',
-                createdAt: entry.createdAt || idx + 1
-            }));
+            const knownSubheads = getAllKnownSubheadIdsAndTitles();
+
+            return currentJson.studio
+                .filter((entry) => {
+                    if (!entry) return false;
+                    if (entry.isSubhead || entry.parentSubhead) return false;
+                    const idLow = String(entry.id || '').trim().toLowerCase();
+                    const titleLow = String(entry.title || '').trim().toLowerCase();
+                    const hasOwnSubheads = Array.isArray(entry.subhead) && entry.subhead.length > 0;
+                    if (!hasOwnSubheads && ((idLow && knownSubheads.has(idLow)) || (titleLow && knownSubheads.has(titleLow)))) {
+                        return false;
+                    }
+                    return true;
+                })
+                .map((entry, idx) => ({
+                    id: entry.id || `studio_${idx}`,
+                    title: entry.title || '',
+                    thumbnail: entry.thumbnail || '',
+                    createdAt: entry.createdAt || idx + 1
+                }));
         }
 
         function getSubheadThumbnailsForTarget(targetName) {
@@ -1036,18 +1066,38 @@
                         if (Array.isArray(parsedSub) && parsedSub.length > 0) return parsedSub;
                     }
                 } catch (e) {}
-            } else {
-                const frontItems = getJsonFrontPageItems();
-                if (frontItems.length > 0) return frontItems;
+
+                try {
+                    const rawDedicated = localStorage.getItem(`${DEDICATED_THUMB_STORAGE_PREFIX}${activeSubhead}`);
+                    if (rawDedicated) {
+                        const parsedDedicated = JSON.parse(rawDedicated);
+                        if (Array.isArray(parsedDedicated) && parsedDedicated.length > 0) return parsedDedicated;
+                    }
+                } catch (e) {}
+
+                return [];
             }
 
-            const storageKey = getCurrentStorageKey();
+            const frontItems = getJsonFrontPageItems();
+            if (frontItems.length > 0) return frontItems;
+
+            const knownSubheads = getAllKnownSubheadIdsAndTitles();
             let localCategoryItems = [];
             try {
-                const rawCat = localStorage.getItem(storageKey);
+                const rawCat = localStorage.getItem(CATEGORY_STORAGE_KEY);
                 if (rawCat) {
                     const parsed = JSON.parse(rawCat);
-                    if (Array.isArray(parsed)) localCategoryItems = parsed;
+                    if (Array.isArray(parsed)) {
+                        localCategoryItems = parsed.filter((item) => {
+                            if (!item || item.isSubhead || item.parentSubhead) return false;
+                            const idLow = String(item.id || '').trim().toLowerCase();
+                            const titleLow = String(item.title || '').trim().toLowerCase();
+                            if ((idLow && knownSubheads.has(idLow)) || (titleLow && knownSubheads.has(titleLow))) {
+                                return false;
+                            }
+                            return true;
+                        });
+                    }
                 }
             } catch (e) {}
 
@@ -1082,6 +1132,12 @@
                 "thumbnail": urlVal,
                 createdAt
             };
+
+            if (activeSubhead) {
+                newItem.isSubhead = true;
+                newItem.parentSubhead = activeSubhead;
+            }
+
             existing.push(newItem);
 
             try {
