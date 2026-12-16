@@ -1,5 +1,6 @@
 const InlineVideoPreview = (() => {
     const activeByCard = new WeakMap();
+    const fitObserversByCard = new WeakMap();
 
     function isSafeMediaUrl(url) {
         if (!url || typeof url !== 'string') return false;
@@ -56,6 +57,91 @@ const InlineVideoPreview = (() => {
         } catch {}
     }
 
+    function fitVideoToThumbnail(videoEl, thumbEl, cardEl) {
+        if (!videoEl || !thumbEl) return;
+        try {
+            const rect = thumbEl.getBoundingClientRect();
+            const boxW = rect.width || thumbEl.clientWidth || 1;
+            const boxH = rect.height || thumbEl.clientHeight || 1;
+            const boxRatio = boxW / Math.max(1, boxH);
+
+            const imgEl = thumbEl.querySelector('img.lazy-thumb');
+            let mediaW = videoEl.videoWidth || 0;
+            let mediaH = videoEl.videoHeight || 0;
+            if ((!mediaW || !mediaH) && imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
+                mediaW = imgEl.naturalWidth;
+                mediaH = imgEl.naturalHeight;
+            }
+
+            const isMobile = window.matchMedia && window.matchMedia('(max-width: 500px)').matches;
+            videoEl.style.position = 'absolute';
+            videoEl.style.inset = '0';
+            videoEl.style.width = '100%';
+            videoEl.style.height = '100%';
+            videoEl.style.zIndex = '2';
+            videoEl.style.background = '#000';
+            videoEl.style.pointerEvents = 'none';
+
+            if (isMobile) {
+                videoEl.style.objectFit = 'cover';
+                videoEl.style.objectPosition = 'left center';
+                videoEl.style.borderRadius = '6px';
+                return;
+            }
+
+            videoEl.style.borderRadius = '12px';
+            if (mediaW > 0 && mediaH > 0 && boxW > 0 && boxH > 0) {
+                const mediaRatio = mediaW / mediaH;
+                const ratioDiff = Math.abs(mediaRatio - boxRatio) / Math.max(mediaRatio, boxRatio);
+                videoEl.style.objectFit = ratioDiff > 0.45 ? 'fill' : 'cover';
+            } else {
+                videoEl.style.objectFit = 'cover';
+            }
+
+            if (cardEl && cardEl.classList.contains('square')) {
+                videoEl.style.objectPosition = 'center';
+            } else {
+                videoEl.style.objectPosition = 'center';
+            }
+        } catch {}
+    }
+
+    function bindThumbnailAutoFit(card, thumb, videoEl) {
+        if (!card || !thumb || !videoEl) return;
+        const sync = () => fitVideoToThumbnail(videoEl, thumb, card);
+        sync();
+        videoEl.addEventListener('loadedmetadata', sync);
+        videoEl.addEventListener('loadeddata', sync);
+        videoEl.addEventListener('canplay', sync, { once: true });
+        videoEl.addEventListener('playing', sync, { once: true });
+        videoEl.addEventListener('resize', sync);
+
+        if (typeof ResizeObserver !== 'undefined') {
+            let observers = fitObserversByCard.get(card);
+            if (!observers) {
+                observers = { resize: null, mutation: null };
+                fitObserversByCard.set(card, observers);
+            }
+            if (!observers.resize) {
+                const ro = new ResizeObserver(sync);
+                ro.observe(thumb);
+                observers.resize = ro;
+            }
+        }
+    }
+
+    function unbindThumbnailAutoFit(card) {
+        const observers = fitObserversByCard.get(card);
+        if (!observers) return;
+        if (observers.resize) {
+            try { observers.resize.disconnect(); } catch {}
+        }
+        if (observers.mutation) {
+            try { observers.mutation.disconnect(); } catch {}
+        }
+        fitObserversByCard.delete(card);
+    }
+
     function loadHlsLibraryFallback(onReady) {
         if (window.Hls) {
             onReady(window.Hls);
@@ -80,6 +166,7 @@ const InlineVideoPreview = (() => {
         const entry = activeByCard.get(card);
         if (!entry) return;
         activeByCard.delete(card);
+        unbindThumbnailAutoFit(card);
 
         if (entry.hoverTimer) {
             window.clearTimeout(entry.hoverTimer);
@@ -158,10 +245,12 @@ const InlineVideoPreview = (() => {
             ].join(';');
 
             state.mediaEl = video;
+            bindThumbnailAutoFit(card, thumb, video);
 
             const revealVideo = () => {
                 const img = thumb.querySelector('img.lazy-thumb');
                 if (img) img.style.opacity = '0';
+                fitVideoToThumbnail(video, thumb, card);
             };
 
             const attemptPlay = () => {
@@ -321,12 +410,40 @@ const InlineVideoPreview = (() => {
             }
 
             thumb.appendChild(video);
+            fitVideoToThumbnail(video, thumb, card);
         }, 180);
     }
 
     function attach(card, stream) {
         if (!card || !stream || card._inlinePreviewBound) return;
         card._inlinePreviewBound = true;
+
+        const thumb = card.querySelector('.mondrian-thumb');
+        if (thumb && typeof MutationObserver !== 'undefined') {
+            let observers = fitObserversByCard.get(card);
+            if (!observers) {
+                observers = { resize: null, mutation: null };
+                fitObserversByCard.set(card, observers);
+            }
+            if (!observers.mutation) {
+                const mo = new MutationObserver((mutations) => {
+                    for (const mutation of mutations) {
+                        for (const node of mutation.addedNodes) {
+                            if (
+                                node &&
+                                node.nodeType === 1 &&
+                                node.tagName === 'VIDEO' &&
+                                node.classList.contains('inline-hover-video')
+                            ) {
+                                bindThumbnailAutoFit(card, thumb, node);
+                            }
+                        }
+                    }
+                });
+                mo.observe(thumb, { childList: true });
+                observers.mutation = mo;
+            }
+        }
 
         card.addEventListener('mouseenter', () => start(card, stream));
         card.addEventListener('mouseleave', () => stop(card));
