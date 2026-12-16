@@ -335,6 +335,19 @@
                         <div class="tag-section-wrapper">
                             <div class="tag-section-header">
                                 <div class="tag-section-header-left">
+                                    <span class="tag-section-title">MediaBook</span>
+                                    <input type="text" id="mediabookTagSearchInput" class="tag-model-search-input" placeholder="Search mediabook..." oninput="handleMediabookTagSearch(this.value)">
+                                </div>
+                            </div>
+                            <div class="az-bar" id="mediabookAZBar"></div>
+                            <div class="tags-container" id="mediabookTagsList">
+                                <span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No entries in mediabook</span>
+                            </div>
+                        </div>
+
+                        <div class="tag-section-wrapper">
+                            <div class="tag-section-header">
+                                <div class="tag-section-header-left">
                                     <span class="tag-section-title">Tag Models</span>
                                     <input type="text" id="modelTagSearchInput" class="tag-model-search-input" placeholder="Search models..." oninput="handleModelTagSearch(this.value)">
                                 </div>
@@ -370,6 +383,10 @@
         let selectedStudios = [];
         let studioLetterFilter = 'ALL';
         let studioSearchQuery = '';
+        let mediabookItems = [];
+        let selectedMediabook = [];
+        let mediabookLetterFilter = 'ALL';
+        let mediabookSearchQuery = '';
 
         function normalizeTokenValue(raw) {
             if (!raw || typeof raw !== 'string') return null;
@@ -482,6 +499,11 @@
             renderStudioTags();
         }
 
+        function handleMediabookTagSearch(query) {
+            mediabookSearchQuery = (query || '').trim().toLowerCase();
+            renderMediabookTags();
+        }
+
         function handleModelTagSearch(query) {
             modelSearchQuery = (query || '').trim().toLowerCase();
             renderModelTags();
@@ -521,6 +543,147 @@
                     span.onclick = () => onSelectLetter(letter);
                 }
                 azBar.appendChild(span);
+            });
+        }
+
+        async function loadMediabookFromJson() {
+            const collected = [];
+            const seenKeys = new Set();
+
+            const extractFromMediabookPayload = (rawData) => {
+                const list = Array.isArray(rawData)
+                    ? rawData
+                    : (rawData && Array.isArray(rawData.trailers)
+                        ? rawData.trailers
+                        : (rawData && Array.isArray(rawData.items) ? rawData.items : []));
+
+                list.forEach((item, idx) => {
+                    if (!item || typeof item !== 'object') return;
+                    if (item.enabled === false) return;
+                    const label = String(item.title || item.name || item.id || `Trailer #${idx + 1}`).trim();
+                    const trailerUrl = String(item.trailerUrl || item.previewUrl || item.videoUrl || item.url || '').trim();
+                    if (!label && !trailerUrl) return;
+                    const displayName = label || trailerUrl;
+                    const key = displayName.toLowerCase();
+                    if (!seenKeys.has(key)) {
+                        seenKeys.add(key);
+                        collected.push({
+                            name: displayName,
+                            title: displayName,
+                            trailerUrl,
+                            thumbnail: String(item.thumbnail || item.poster || '').trim()
+                        });
+                    }
+                });
+            };
+
+            const candidates = [];
+            const pathname = window.location.pathname || '';
+            const lowerPath = pathname.toLowerCase();
+            const mediaIdx = lowerPath.indexOf('/media/');
+            if (mediaIdx !== -1) {
+                const prefix = pathname.slice(0, mediaIdx + '/Media'.length);
+                candidates.push(`${prefix}/mediabook.json`);
+                candidates.push(`${prefix.replace('/Media', '/media')}/mediabook.json`);
+            }
+            candidates.push('/Media/mediabook.json');
+            candidates.push('./mediabook.json');
+
+            for (const jsonUrl of Array.from(new Set(candidates))) {
+                try {
+                    const response = await fetch(`${jsonUrl}?t=${Date.now()}`, { cache: 'no-store' });
+                    if (response && response.ok) {
+                        const parsed = await response.json();
+                        extractFromMediabookPayload(parsed);
+                        if (collected.length > 0) {
+                            break;
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            if (collected.length === 0) {
+                ['video_portal_mediabook_cache_v1', 'video_portal_mediabook_overrides_v1'].forEach(key => {
+                    try {
+                        const raw = localStorage.getItem(key);
+                        if (raw) {
+                            extractFromMediabookPayload(JSON.parse(raw));
+                        }
+                    } catch (e) {}
+                });
+            }
+
+            mediabookItems = collected;
+            renderMediabookTags();
+        }
+
+        function renderMediabookTags() {
+            const container = document.getElementById('mediabookTagsList');
+            const azBar = document.getElementById('mediabookAZBar');
+            if (!container || !azBar) return;
+
+            if (!mediabookItems || mediabookItems.length === 0) {
+                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No entries in mediabook</span>`;
+                azBar.innerHTML = '';
+                return;
+            }
+
+            const sortedItems = mediabookItems.slice().sort((a, b) => a.name.localeCompare(b.name));
+
+            buildAZBar('mediabookAZBar', sortedItems, mediabookLetterFilter, (selectedLetter) => {
+                mediabookLetterFilter = selectedLetter;
+                renderMediabookTags();
+            });
+
+            let filteredItems = sortedItems;
+            if (mediabookLetterFilter !== 'ALL') {
+                filteredItems = filteredItems.filter(item => item.name.trim().charAt(0).toUpperCase() === mediabookLetterFilter);
+            }
+            if (mediabookSearchQuery) {
+                filteredItems = filteredItems.filter(item =>
+                    (item.name && item.name.toLowerCase().includes(mediabookSearchQuery)) ||
+                    (item.trailerUrl && item.trailerUrl.toLowerCase().includes(mediabookSearchQuery))
+                );
+            }
+
+            container.innerHTML = '';
+
+            if (filteredItems.length === 0) {
+                const emptyMsg = mediabookSearchQuery
+                    ? `No mediabook entries matching '${mediabookSearchQuery}'`
+                    : `No mediabook entries starting with '${mediabookLetterFilter}'`;
+                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
+                return;
+            }
+
+            filteredItems.forEach(item => {
+                const tag = document.createElement('div');
+                const isSelected = selectedMediabook.includes(item.name);
+                tag.className = `tag-pill ${isSelected ? 'selected' : ''}`;
+                tag.textContent = item.name;
+                if (item.trailerUrl) {
+                    tag.title = item.trailerUrl;
+                }
+
+                tag.onclick = () => {
+                    if (selectedMediabook.includes(item.name)) {
+                        selectedMediabook = selectedMediabook.filter(m => m !== item.name);
+                        selectedStudios = selectedStudios.filter(s => s !== item.name);
+                    } else {
+                        selectedMediabook.push(item.name);
+                        if (!selectedStudios.includes(item.name)) {
+                            selectedStudios.push(item.name);
+                        }
+                        const trailerInputEl = document.getElementById('mediabookTrailerUrl');
+                        if (trailerInputEl && item.trailerUrl && !trailerInputEl.value.trim()) {
+                            trailerInputEl.value = item.trailerUrl;
+                        }
+                    }
+                    syncFixedStudioTagsUI();
+                    renderStudioTags();
+                    renderMediabookTags();
+                };
+                container.appendChild(tag);
             });
         }
 
@@ -773,6 +936,7 @@
             ensurePortalGitHubToken();
             await StorageDB.initDB();
             await loadStudioTagsFromCategoryJson();
+            await loadMediabookFromJson();
             renderModelTags();
 
             const urlInput = document.getElementById('streamUrl');
@@ -849,3 +1013,72 @@
                     models: selectedModels,
                     studios: selectedStudios,
                     type: 'stream',
+                    createdAt: Date.now()
+                });
+
+                const syncSuccess = await StorageDB.saveStreams(streams, true);
+
+                if (syncSuccess) {
+                    window.location.href = '../index.html';
+                } else {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Save Stream';
+                    alert('Stream saved locally, but GitHub sync failed! Please verify your token in localStorage.');
+                }
+            });
+        });
+
+        function renderModelTags() {
+            let models = StorageDB.getModels() || [];
+            const container = document.getElementById('modelTagsList');
+
+            if (!models || models.length === 0) {
+                container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">No models in directory</span>`;
+                document.getElementById('modelAZBar').innerHTML = '';
+                return;
+            }
+
+            models.sort((a, b) => a.name.localeCompare(b.name));
+
+            buildAZBar('modelAZBar', models, modelLetterFilter, (selectedLetter) => {
+                modelLetterFilter = selectedLetter;
+                renderModelTags();
+            });
+
+            let filteredModels = models;
+            if (modelLetterFilter !== 'ALL') {
+                filteredModels = filteredModels.filter(m => m.name.trim().charAt(0).toUpperCase() === modelLetterFilter);
+            }
+            if (modelSearchQuery) {
+                filteredModels = filteredModels.filter(m => m.name && m.name.toLowerCase().includes(modelSearchQuery));
+            }
+
+            container.innerHTML = '';
+
+            if (filteredModels.length === 0) {
+                const emptyMsg = modelSearchQuery
+                    ? `No models matching '${modelSearchQuery}'`
+                    : `No models starting with '${modelLetterFilter}'`;
+                container.innerHTML += `<span style="color: var(--text-muted); font-size: 0.8rem; padding: 4px;">${emptyMsg}</span>`;
+                return;
+            }
+
+            filteredModels.forEach(model => {
+                const tag = document.createElement('div');
+                tag.className = `tag-pill ${selectedModels.includes(model.name) ? 'selected' : ''}`;
+                tag.textContent = model.name;
+
+                tag.onclick = () => {
+                    if (selectedModels.includes(model.name)) {
+                        selectedModels = selectedModels.filter(m => m !== model.name);
+                    } else {
+                        selectedModels.push(model.name);
+                    }
+                    renderModelTags();
+                };
+                container.appendChild(tag);
+            });
+        }
+    </script>
+</body>
+</html>
