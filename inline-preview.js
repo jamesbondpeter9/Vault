@@ -46,34 +46,6 @@ const InlineVideoPreview = (() => {
         }
     }
 
-    function lockHighestHlsQuality(hlsInstance) {
-        if (!hlsInstance || !Array.isArray(hlsInstance.levels) || hlsInstance.levels.length === 0) return;
-
-        let highestLevel = 0;
-        let maxScore = -1;
-
-        hlsInstance.levels.forEach((lvl, idx) => {
-            const height = typeof lvl.height === 'number' && lvl.height > 0 ? lvl.height : 0;
-            const width = typeof lvl.width === 'number' && lvl.width > 0 ? lvl.width : 0;
-            const bitrate = typeof lvl.bitrate === 'number' && lvl.bitrate > 0 ? lvl.bitrate : 0;
-            const pixels = width * height;
-            const score = pixels > 0 ? (pixels * 1000) + bitrate : bitrate;
-
-            if (score > maxScore) {
-                maxScore = score;
-                highestLevel = idx;
-            }
-        });
-
-        try {
-            hlsInstance.startLevel = highestLevel;
-            hlsInstance.loadLevel = highestLevel;
-            hlsInstance.nextLevel = highestLevel;
-            hlsInstance.currentLevel = highestLevel;
-            hlsInstance.autoLevelCapping = highestLevel;
-        } catch {}
-    }
-
     function loadHlsLibraryFallback(onReady) {
         if (window.Hls) {
             onReady(window.Hls);
@@ -224,11 +196,6 @@ const InlineVideoPreview = (() => {
                 const hls = new HlsLib({
                     enableWorker: true,
                     lowLatencyMode: false,
-                    startLevel: -1,
-                    capLevelToPlayerSize: false,
-                    abrEwmaDefaultEstimate: 50000000,
-                    abrBandWidthFactor: 1.0,
-                    abrBandWidthUpFactor: 1.0,
                     maxBufferLength: 12,
                     maxMaxBufferLength: 24,
                     backBufferLength: 10
@@ -240,21 +207,11 @@ const InlineVideoPreview = (() => {
                 let manifestRetryDone = false;
 
                 hls.on(HlsLib.Events.MANIFEST_PARSED, () => {
-                    lockHighestHlsQuality(hls);
                     revealVideo();
                     attemptPlay();
                 });
 
-                hls.on(HlsLib.Events.LEVEL_SWITCHING, () => {
-                    lockHighestHlsQuality(hls);
-                });
-
-                hls.on(HlsLib.Events.LEVEL_SWITCHED, () => {
-                    lockHighestHlsQuality(hls);
-                });
-
                 hls.on(HlsLib.Events.FRAG_LOADED, () => {
-                    lockHighestHlsQuality(hls);
                     if (video.readyState >= 2) {
                         revealVideo();
                         attemptPlay();
