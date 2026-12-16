@@ -138,6 +138,8 @@
             align-items: center;
             justify-content: center;
             box-sizing: border-box;
+            position: relative;
+            overflow: hidden;
         }
 
         .tag-section-wrapper {
@@ -310,6 +312,10 @@
                             <label style="display:block; font-size:0.85rem; font-weight:600; color:var(--text-muted); margin-bottom:6px;">Thumbnail URL (Optional)</label>
                             <input type="text" id="streamThumbnail" placeholder="Leave blank for auto YouTube thumb">
                         </div>
+                        <div style="margin-bottom: 16px;">
+                            <label style="display:block; font-size:0.85rem; font-weight:600; color:var(--text-muted); margin-bottom:6px;">Trailer URL (Optional)</label>
+                            <input type="text" id="streamTrailerUrl" placeholder="https://example.com/trailer.mp4 or .m3u8">
+                        </div>
 
                         <div class="tag-section-wrapper">
                             <div class="tag-section-header">
@@ -357,6 +363,7 @@
     <script src="../config.js"></script>
     <script src="storage.js"></script>
     <script src="../github-sync.js"></script>
+    <script src="inline-preview.js"></script>
     <script>
         let selectedModels = [];
         let modelLetterFilter = 'ALL';
@@ -622,12 +629,94 @@
 
             const urlInput = document.getElementById('streamUrl');
             const thumbInput = document.getElementById('streamThumbnail');
+            const trailerInput = document.getElementById('streamTrailerUrl');
             const previewContainer = document.getElementById('previewContainer');
+            let previewHls = null;
+
+            function destroyPreviewHls() {
+                if (previewHls) {
+                    try { previewHls.destroy(); } catch {}
+                    previewHls = null;
+                }
+            }
+
+            function renderInlineTrailerPreview(trailerUrl, fallbackThumb) {
+                destroyPreviewHls();
+                if (!trailerUrl) return;
+
+                if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.isSafeMediaUrl === 'function' && !InlineVideoPreview.isSafeMediaUrl(trailerUrl)) {
+                    return;
+                }
+
+                const existingVideo = previewContainer.querySelector('video');
+                if (existingVideo) {
+                    try {
+                        existingVideo.pause();
+                        existingVideo.removeAttribute('src');
+                        existingVideo.load();
+                    } catch {}
+                    existingVideo.remove();
+                }
+
+                const video = document.createElement('video');
+                video.muted = true;
+                video.defaultMuted = true;
+                video.loop = true;
+                video.autoplay = true;
+                video.playsInline = true;
+                video.controls = true;
+                video.setAttribute('playsinline', '');
+                video.setAttribute('webkit-playsinline', '');
+                video.preload = 'auto';
+                video.style.cssText = 'position:relative;width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:20px;background:#000;z-index:2;';
+                if (fallbackThumb) {
+                    video.poster = fallbackThumb;
+                }
+
+                if (trailerUrl.includes('.m3u8') && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
+                    const hls = new window.Hls({
+                        enableWorker: true,
+                        lowLatencyMode: false,
+                        maxBufferLength: 12,
+                        maxMaxBufferLength: 24
+                    });
+                    previewHls = hls;
+                    hls.loadSource(trailerUrl);
+                    hls.attachMedia(video);
+                    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                        const p = video.play();
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                    });
+                } else {
+                    video.src = trailerUrl;
+                    const p = video.play();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                }
+
+                previewContainer.innerHTML = '';
+                previewContainer.appendChild(video);
+            }
 
             function updateThumbPreview() {
                 let url = urlInput.value.trim();
                 let thumb = thumbInput.value.trim();
-                
+                let trailer = trailerInput ? trailerInput.value.trim() : '';
+
+                if (trailer && (!/youtube\.com|youtu\.be|player\.vimeo\.com|<iframe/i.test(trailer))) {
+                    let autoThumb = thumb;
+                    if (!autoThumb && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
+                        let ytId = '';
+                        if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
+                        else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
+                        else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
+                        if (ytId) autoThumb = `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
+                    }
+                    renderInlineTrailerPreview(trailer, autoThumb);
+                    return;
+                }
+
+                destroyPreviewHls();
+
                 if (!thumb && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
                     let ytId = '';
                     if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
@@ -645,11 +734,15 @@
 
             urlInput.addEventListener('input', updateThumbPreview);
             thumbInput.addEventListener('input', updateThumbPreview);
+            if (trailerInput) {
+                trailerInput.addEventListener('input', updateThumbPreview);
+            }
 
             document.getElementById('streamForm').addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const title = document.getElementById('streamTitle').value.trim();
                 const url = document.getElementById('streamUrl').value.trim();
+                const trailerUrl = trailerInput ? trailerInput.value.trim() : '';
                 let thumbnail = document.getElementById('streamThumbnail').value.trim();
 
                 if (!title || !url) return;
@@ -678,6 +771,7 @@
                 streams.push({
                     title,
                     url,
+                    trailerUrl: trailerUrl || '',
                     thumbnail: thumbnail || '',
                     models: selectedModels,
                     studios: selectedStudios,
