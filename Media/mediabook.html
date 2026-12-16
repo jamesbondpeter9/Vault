@@ -234,6 +234,38 @@
             const OVERRIDE_KEY = 'video_portal_mediabook_overrides_v1';
             const REFERRER_POLICIES = ['no-referrer', 'origin', 'strict-origin-when-cross-origin', ''];
             let entries = [];
+            let videoStreams = [];
+
+            function normText(val) {
+                return String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            }
+
+            function normUrl(val) {
+                const raw = String(val || '').trim();
+                if (!raw) return '';
+                try {
+                    const u = new URL(raw, window.location.origin || 'http://localhost');
+                    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+                    const pathname = u.pathname.replace(/\/+$/, '').toLowerCase();
+                    if (host.includes('youtube.com') || host.includes('youtu.be')) {
+                        let ytId = '';
+                        if (u.searchParams.get('v')) ytId = u.searchParams.get('v');
+                        else if (pathname.includes('/embed/')) ytId = pathname.split('/embed/')[1].split('/')[0];
+                        else if (host.includes('youtu.be')) ytId = pathname.replace('/', '').split('/')[0];
+                        if (ytId) return 'yt:' + ytId.toLowerCase();
+                    }
+                    if (host.includes('img.youtube.com') || host.includes('i.ytimg.com')) {
+                        const parts = pathname.split('/vi/');
+                        if (parts[1]) {
+                            const ytId = parts[1].split('/')[0];
+                            if (ytId) return 'yt:' + ytId.toLowerCase();
+                        }
+                    }
+                    return `${host}${pathname}${u.search}`.toLowerCase();
+                } catch (e) {
+                    return raw.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+                }
+            }
 
             function readStorageArray(key) {
                 try {
@@ -246,27 +278,146 @@
                 }
             }
 
-            async function loadInitial() {
-                let base = [];
-                try {
-                    const res = await fetch('./mediabook.json?t=' + Date.now(), { cache: 'no-store', referrerPolicy: 'no-referrer' });
-                    if (res && res.ok) {
-                        const data = await res.json();
-                        base = Array.isArray(data) ? data : (Array.isArray(data.trailers) ? data.trailers : []);
+            async function fetchJsonFirstAvailable(paths) {
+                for (const p of Array.from(new Set(paths))) {
+                    try {
+                        const res = await fetch(p + (p.includes('?') ? '&' : '?') + 't=' + Date.now(), {
+                            cache: 'no-store',
+                            referrerPolicy: 'no-referrer'
+                        });
+                        if (res && res.ok) {
+                            return await res.json();
+                        }
+                    } catch (e) {}
+                }
+                return null;
+            }
+
+            function findMatchingStream(entry, streams) {
+                if (!Array.isArray(streams) || streams.length === 0) return null;
+                const eTitle = normText(entry.title);
+                const eThumb = normUrl(entry.thumbnail);
+                const eStream = normUrl(entry.streamUrl || entry.url);
+
+                for (const s of streams) {
+                    if (!s || typeof s !== 'object') continue;
+                    const sTitle = normText(s.title || s.name);
+                    const sThumb = normUrl(s.thumbnail || s.poster || s.thumb);
+                    const sUrl = normUrl(s.url || s.streamUrl || s.link);
+
+                    if ((eStream && sUrl && eStream === sUrl) ||
+                        (eThumb && sThumb && eThumb === sThumb) ||
+                        (eTitle && sTitle && eTitle === sTitle)) {
+                        return s;
                     }
-                } catch (e) {}
+                }
+                return null;
+            }
+
+            function reconcileEntriesWithVideos(rawEntries, streams) {
+                const list = Array.isArray(rawEntries) ? rawEntries : [];
+                const mergedMap = new Map();
+
+                list.forEach((raw, idx) => {
+                    if (!raw || typeof raw !== 'object') return;
+                    const trailerUrl = String(raw.trailerUrl || raw.previewUrl || raw.videoUrl || raw.url || '').trim();
+                    const matchedStream = findMatchingStream(raw, streams);
+
+                    const title = String(
+                        raw.title ||
+                        (matchedStream && (matchedStream.title || matchedStream.name)) ||
+                        ('Entry #' + (idx + 1))
+                    ).trim();
+
+                    const thumbnail = String(
+                        raw.thumbnail ||
+                        (matchedStream && (matchedStream.thumbnail || matchedStream.poster || matchedStream.thumb)) ||
+                        ''
+                    ).trim();
+
+                    const streamUrl = String(
+                        raw.streamUrl ||
+                        (matchedStream && (matchedStream.url || matchedStream.streamUrl)) ||
+                        ''
+                    ).trim();
+
+                    if (!trailerUrl && !matchedStream) return;
+
+                    const normalized = {
+                        id: raw.id || (matchedStream && matchedStream.id) || ('mb_' + Date.now() + '_' + idx),
+                        title,
+                        thumbnail,
+                        streamUrl,
+                        trailerUrl,
+                        startTime: Math.max(0, Number(raw.startTime) || 0),
+                        enabled: raw.enabled !== false
+                    };
+
+                    const key =
+                        (normUrl(normalized.trailerUrl) && ('tr:' + normUrl(normalized.trailerUrl))) ||
+                        (normUrl(normalized.streamUrl) && ('st:' + normUrl(normalized.streamUrl))) ||
+                        (normUrl(normalized.thumbnail) && ('th:' + normUrl(normalized.thumbnail))) ||
+                        ('ti:' + normText(normalized.title));
+
+                    if (mergedMap.has(key)) {
+                        const prev = mergedMap.get(key);
+                        mergedMap.set(key, Object.assign({}, prev, normalized, {
+                            title: normalized.title || prev.title,
+                            thumbnail: normalized.thumbnail || prev.thumbnail,
+                            streamUrl: normalized.streamUrl || prev.streamUrl,
+                            trailerUrl: normalized.trailerUrl || prev.trailerUrl,
+                            startTime: normalized.startTime || prev.startTime || 0
+                        }));
+                    } else {
+                        mergedMap.set(key, normalized);
+                    }
+                });
+
+                return Array.from(mergedMap.values()).filter(item => item.trailerUrl);
+            }
+
+            async function loadInitial() {
+                const videosData = await fetchJsonFirstAvailable([
+                    './videos.json',
+                    '../Media/videos.json',
+                    '/Media/videos.json'
+                ]);
+                if (videosData) {
+                    videoStreams = Array.isArray(videosData)
+                        ? videosData
+                        : (Array.isArray(videosData.streams) ? videosData.streams : (Array.isArray(videosData.videos) ? videosData.videos : []));
+                } else if (typeof StorageDB !== 'undefined' && typeof StorageDB.getStreams === 'function') {
+                    try {
+                        videoStreams = await StorageDB.getStreams() || [];
+                    } catch (e) {
+                        videoStreams = [];
+                    }
+                }
+
+                let base = [];
+                const mbData = await fetchJsonFirstAvailable([
+                    './mediabook.json',
+                    '../Media/mediabook.json',
+                    '/Media/mediabook.json'
+                ]);
+                if (mbData) {
+                    base = Array.isArray(mbData)
+                        ? mbData
+                        : (Array.isArray(mbData.trailers) ? mbData.trailers : (Array.isArray(mbData.items) ? mbData.items : []));
+                }
 
                 if (base.length === 0) {
                     base = readStorageArray(CACHE_KEY);
                 }
 
                 const overrides = readStorageArray(OVERRIDE_KEY);
-                const merged = base.concat(overrides).filter(item => item && (item.trailerUrl || item.url));
-                entries = merged;
+                entries = reconcileEntriesWithVideos(base.concat(overrides), videoStreams);
                 renderAll();
             }
 
             function saveEntries() {
+                const reconciled = reconcileEntriesWithVideos(entries, videoStreams);
+                entries = reconciled;
                 try {
                     localStorage.setItem(CACHE_KEY, JSON.stringify({ trailers: entries }));
                     localStorage.setItem(OVERRIDE_KEY, JSON.stringify({ trailers: entries }));
@@ -471,6 +622,13 @@
                 entries = [];
                 saveEntries();
             });
+
+            window.MediaBookDataMatcher = {
+                normText,
+                normUrl,
+                reconcileEntriesWithVideos,
+                reload: loadInitial
+            };
 
             document.addEventListener('DOMContentLoaded', loadInitial);
         })();
