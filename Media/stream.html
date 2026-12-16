@@ -134,12 +134,44 @@
             width: 100%;
             height: 100%;
             min-height: 480px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            display: grid;
+            grid-template-rows: repeat(2, minmax(0, 1fr));
+            gap: 8px;
             box-sizing: border-box;
             position: relative;
             overflow: hidden;
+        }
+
+        .preview-split-pane {
+            width: 100%;
+            height: 100%;
+            min-height: 220px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid var(--card-border);
+            border-radius: 20px;
+            background: rgba(0, 0, 0, 0.35);
+            box-sizing: border-box;
+        }
+
+        .preview-split-badge {
+            position: absolute;
+            top: 10px;
+            left: 12px;
+            z-index: 4;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #fff;
+            background: rgba(0, 0, 0, 0.65);
+            border: 1px solid var(--card-border);
+            border-radius: 999px;
+            padding: 3px 10px;
+            pointer-events: none;
         }
 
         .tag-section-wrapper {
@@ -353,7 +385,14 @@
             </div>
             <div class="preview-wrapper">
                 <div class="live-thumb-preview-box" id="previewContainer">
-                    <span style="color: var(--text-muted);">Thumbnail Preview</span>
+                    <div class="preview-split-pane" id="thumbnailPreviewPane">
+                        <span class="preview-split-badge">Thumbnail Preview</span>
+                        <span id="thumbnailPreviewPlaceholder" style="color: var(--text-muted);">Thumbnail Preview</span>
+                    </div>
+                    <div class="preview-split-pane" id="trailerPreviewPane">
+                        <span class="preview-split-badge">Trailer Preview</span>
+                        <span id="trailerPreviewPlaceholder" style="color: var(--text-muted);">Trailer Preview</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -631,7 +670,81 @@
             const thumbInput = document.getElementById('streamThumbnail');
             const trailerInput = document.getElementById('streamTrailerUrl');
             const previewContainer = document.getElementById('previewContainer');
+            const thumbnailPane = document.getElementById('thumbnailPreviewPane');
+            const trailerPane = document.getElementById('trailerPreviewPane');
             let previewHls = null;
+            let activeTrailerKey = '';
+            let activeThumbKey = '';
+
+            function extractYouTubeId(rawUrl) {
+                if (!rawUrl || typeof rawUrl !== 'string') return '';
+                const trimmed = rawUrl.trim();
+                if (!trimmed) return '';
+                try {
+                    const parsed = new URL(trimmed);
+                    const host = parsed.hostname.toLowerCase();
+                    if (host.includes('youtu.be')) {
+                        return parsed.pathname.replace(/^\/+/, '').split('/')[0] || '';
+                    }
+                    if (host.includes('youtube.com')) {
+                        if (parsed.pathname.startsWith('/embed/')) {
+                            return parsed.pathname.split('/embed/')[1].split('/')[0] || '';
+                        }
+                        if (parsed.pathname.startsWith('/shorts/')) {
+                            return parsed.pathname.split('/shorts/')[1].split('/')[0] || '';
+                        }
+                        if (parsed.pathname.startsWith('/live/')) {
+                            return parsed.pathname.split('/live/')[1].split('/')[0] || '';
+                        }
+                        const vParam = parsed.searchParams.get('v');
+                        if (vParam) return vParam;
+                    }
+                } catch (_) {}
+                if (trimmed.includes('embed/')) return trimmed.split('embed/')[1].split('?')[0];
+                if (trimmed.includes('watch?v=')) return trimmed.split('watch?v=')[1].split('&')[0];
+                if (trimmed.includes('youtu.be/')) return trimmed.split('youtu.be/')[1].split('?')[0];
+                return '';
+            }
+
+            function isSafePreviewUrl(candidateUrl) {
+                if (!candidateUrl || typeof candidateUrl !== 'string') return false;
+                if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.isSafeMediaUrl === 'function') {
+                    return InlineVideoPreview.isSafeMediaUrl(candidateUrl);
+                }
+                const lower = candidateUrl.trim().toLowerCase();
+                if (lower.startsWith('javascript:') || lower.startsWith('data:text/html') || lower.startsWith('vbscript:')) {
+                    return false;
+                }
+                try {
+                    const parsed = new URL(candidateUrl, window.location.href);
+                    return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'blob:' || parsed.protocol === 'file:';
+                } catch (_) {
+                    return false;
+                }
+            }
+
+            function extractIframeSrc(rawTrailer) {
+                const match = rawTrailer.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i);
+                return match && match[1] ? match[1].trim() : '';
+            }
+
+            function getYouTubeEmbedUrl(rawUrl) {
+                const ytId = extractYouTubeId(rawUrl);
+                return ytId ? `https://www.youtube.com/embed/${encodeURIComponent(ytId)}?autoplay=1&mute=1&playsinline=1` : '';
+            }
+
+            function getVimeoEmbedUrl(rawUrl) {
+                if (!rawUrl || !/vimeo\.com/i.test(rawUrl)) return '';
+                try {
+                    const parsed = new URL(rawUrl);
+                    const parts = parsed.pathname.split('/').filter(Boolean);
+                    const videoId = parts.reverse().find(seg => /^\d+$/.test(seg));
+                    if (videoId) {
+                        return `https://player.vimeo.com/video/${encodeURIComponent(videoId)}?autoplay=1&muted=1`;
+                    }
+                } catch (_) {}
+                return '';
+            }
 
             function destroyPreviewHls() {
                 if (previewHls) {
@@ -640,23 +753,72 @@
                 }
             }
 
-            function renderInlineTrailerPreview(trailerUrl, fallbackThumb) {
+            function clearTrailerPaneMedia() {
                 destroyPreviewHls();
-                if (!trailerUrl) return;
-
-                if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.isSafeMediaUrl === 'function' && !InlineVideoPreview.isSafeMediaUrl(trailerUrl)) {
-                    return;
-                }
-
-                const existingVideo = previewContainer.querySelector('video');
+                activeTrailerKey = '';
+                const existingVideo = trailerPane ? trailerPane.querySelector('video') : null;
                 if (existingVideo) {
                     try {
                         existingVideo.pause();
                         existingVideo.removeAttribute('src');
                         existingVideo.load();
                     } catch {}
-                    existingVideo.remove();
                 }
+                if (trailerPane) {
+                    trailerPane.innerHTML = `<span class="preview-split-badge">Trailer Preview</span><span id="trailerPreviewPlaceholder" style="color: var(--text-muted);">Trailer Preview</span>`;
+                }
+            }
+
+            function setTrailerPaneMessage(message) {
+                destroyPreviewHls();
+                activeTrailerKey = '';
+                if (trailerPane) {
+                    trailerPane.innerHTML = `<span class="preview-split-badge">Trailer Preview</span><span style="color: var(--text-muted); padding: 16px; text-align: center; font-size: 0.85rem;">${message}</span>`;
+                }
+            }
+
+            function renderInlineTrailerPreview(trailerUrl, fallbackThumb) {
+                if (!trailerPane) return;
+                if (!trailerUrl) {
+                    clearTrailerPaneMedia();
+                    return;
+                }
+
+                const iframeSrc = /<iframe/i.test(trailerUrl) ? extractIframeSrc(trailerUrl) : '';
+                const targetEmbedOrDirect = iframeSrc || trailerUrl;
+
+                if (!isSafePreviewUrl(targetEmbedOrDirect)) {
+                    setTrailerPaneMessage('Unsafe or invalid trailer URL');
+                    return;
+                }
+
+                const ytEmbed = getYouTubeEmbedUrl(targetEmbedOrDirect);
+                const vimeoEmbed = getVimeoEmbedUrl(targetEmbedOrDirect);
+                const embedUrl = ytEmbed || vimeoEmbed || (iframeSrc ? targetEmbedOrDirect : '');
+
+                if (embedUrl) {
+                    const renderKey = `iframe:${embedUrl}`;
+                    if (activeTrailerKey === renderKey) return;
+                    destroyPreviewHls();
+                    activeTrailerKey = renderKey;
+                    trailerPane.innerHTML = `<span class="preview-split-badge">Trailer Preview</span>`;
+                    const iframe = document.createElement('iframe');
+                    iframe.src = embedUrl;
+                    iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
+                    iframe.allowFullscreen = true;
+                    iframe.style.cssText = 'position:relative;width:100%;height:100%;max-height:100%;border:0;border-radius:20px;background:#000;z-index:2;';
+                    trailerPane.appendChild(iframe);
+                    return;
+                }
+
+                const renderKey = `video:${trailerUrl}|${fallbackThumb || ''}`;
+                if (activeTrailerKey === renderKey && trailerPane.querySelector('video')) {
+                    return;
+                }
+
+                destroyPreviewHls();
+                activeTrailerKey = renderKey;
+                trailerPane.innerHTML = `<span class="preview-split-badge">Trailer Preview</span>`;
 
                 const video = document.createElement('video');
                 video.muted = true;
@@ -669,11 +831,23 @@
                 video.setAttribute('webkit-playsinline', '');
                 video.preload = 'auto';
                 video.style.cssText = 'position:relative;width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:20px;background:#000;z-index:2;';
-                if (fallbackThumb) {
+                if (fallbackThumb && isSafePreviewUrl(fallbackThumb)) {
                     video.poster = fallbackThumb;
                 }
 
-                if (trailerUrl.includes('.m3u8') && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
+                video.addEventListener('error', () => {
+                    if (activeTrailerKey === renderKey) {
+                        setTrailerPaneMessage('Unable to load trailer stream');
+                    }
+                });
+
+                const attemptPlay = () => {
+                    const p = video.play();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                };
+
+                const isHls = /\.m3u8(\?|#|$)/i.test(trailerUrl) || trailerUrl.includes('.m3u8');
+                if (isHls && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
                     const hls = new window.Hls({
                         enableWorker: true,
                         lowLatencyMode: false,
@@ -681,20 +855,56 @@
                         maxMaxBufferLength: 24
                     });
                     previewHls = hls;
+                    hls.on(window.Hls.Events.ERROR, (_, data) => {
+                        if (data && data.fatal && activeTrailerKey === renderKey) {
+                            setTrailerPaneMessage('HLS trailer playback failed');
+                        }
+                    });
                     hls.loadSource(trailerUrl);
                     hls.attachMedia(video);
-                    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-                        const p = video.play();
-                        if (p && typeof p.catch === 'function') p.catch(() => {});
-                    });
+                    hls.on(window.Hls.Events.MANIFEST_PARSED, attemptPlay);
                 } else {
                     video.src = trailerUrl;
-                    const p = video.play();
-                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                    video.addEventListener('loadedmetadata', attemptPlay, { once: true });
+                    attemptPlay();
                 }
 
-                previewContainer.innerHTML = '';
-                previewContainer.appendChild(video);
+                trailerPane.appendChild(video);
+            }
+
+            function renderThumbnailPane(thumbUrl) {
+                if (!thumbnailPane) return;
+                if (!thumbUrl) {
+                    activeThumbKey = '';
+                    thumbnailPane.innerHTML = `<span class="preview-split-badge">Thumbnail Preview</span><span id="thumbnailPreviewPlaceholder" style="color: var(--text-muted);">Thumbnail Preview</span>`;
+                    return;
+                }
+                if (!isSafePreviewUrl(thumbUrl)) {
+                    activeThumbKey = '';
+                    thumbnailPane.innerHTML = `<span class="preview-split-badge">Thumbnail Preview</span><span style="color: var(--text-muted); font-size: 0.85rem;">Invalid thumbnail URL</span>`;
+                    return;
+                }
+                if (activeThumbKey === thumbUrl && thumbnailPane.querySelector('img')) {
+                    return;
+                }
+                activeThumbKey = thumbUrl;
+                thumbnailPane.innerHTML = `<span class="preview-split-badge">Thumbnail Preview</span>`;
+                const img = document.createElement('img');
+                img.alt = 'Preview';
+                img.style.cssText = 'width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:20px;background:#000;';
+                img.addEventListener('error', () => {
+                    if (activeThumbKey === thumbUrl) {
+                        const ytId = extractYouTubeId(urlInput.value.trim());
+                        const hqFallback = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '';
+                        if (hqFallback && img.src !== hqFallback) {
+                            img.src = hqFallback;
+                            return;
+                        }
+                        thumbnailPane.innerHTML = `<span class="preview-split-badge">Thumbnail Preview</span><span style="color: var(--text-muted); font-size: 0.85rem;">Thumbnail failed to load</span>`;
+                    }
+                });
+                img.src = thumbUrl;
+                thumbnailPane.appendChild(img);
             }
 
             function updateThumbPreview() {
@@ -702,33 +912,18 @@
                 let thumb = thumbInput.value.trim();
                 let trailer = trailerInput ? trailerInput.value.trim() : '';
 
-                if (trailer && (!/youtube\.com|youtu\.be|player\.vimeo\.com|<iframe/i.test(trailer))) {
-                    let autoThumb = thumb;
-                    if (!autoThumb && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
-                        let ytId = '';
-                        if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
-                        else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
-                        else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
-                        if (ytId) autoThumb = `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
-                    }
+                let autoThumb = thumb;
+                if (!autoThumb && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
+                    let ytId = extractYouTubeId(url);
+                    if (ytId) autoThumb = `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
+                }
+
+                renderThumbnailPane(autoThumb);
+
+                if (trailer) {
                     renderInlineTrailerPreview(trailer, autoThumb);
-                    return;
-                }
-
-                destroyPreviewHls();
-
-                if (!thumb && url && (url.includes('youtube.com') || url.includes('youtu.be'))) {
-                    let ytId = '';
-                    if (url.includes('embed/')) ytId = url.split('embed/')[1].split('?')[0];
-                    else if (url.includes('watch?v=')) ytId = url.split('watch?v=')[1].split('&')[0];
-                    else if (url.includes('youtu.be/')) ytId = url.split('youtu.be/')[1].split('?')[0];
-                    if (ytId) thumb = `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`;
-                }
-
-                if (thumb) {
-                    previewContainer.innerHTML = `<img src="${thumb}" alt="Preview" style="width:100%;height:100%;max-height:100%;object-fit:cover;border-radius:20px;background:#000;">`;
                 } else {
-                    previewContainer.innerHTML = `<span style="color: var(--text-muted);">Thumbnail Preview</span>`;
+                    clearTrailerPaneMedia();
                 }
             }
 
