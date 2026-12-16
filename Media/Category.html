@@ -895,6 +895,12 @@
             return [];
         }
 
+        function pageHasCreatedSubheadThumbnails(targetName) {
+            if (!targetName) return false;
+            const items = getSubheadThumbnailsForTarget(targetName);
+            return Array.isArray(items) && items.length > 0;
+        }
+
         function resolveHeaderDisplayLabel(thumbName, subheadTitle) {
             const cleanThumb = String(thumbName || '').trim();
             const cleanSubheadTitle = String(subheadTitle || '').trim();
@@ -966,20 +972,20 @@
         function openDedicatedThumbnailPage(stream, index) {
             const activeSubhead = getActiveSubheadOrThumbId();
             const itemTitle = String((stream && stream.title) || '').trim();
-            const thumbIdentifier = String(itemTitle || (stream && stream.id) || (stream && stream.createdAt) || (stream && stream.thumbnail) || index);
+            const thumbIdentifier = String(
+                itemTitle ||
+                (stream && stream.id) ||
+                (stream && stream.createdAt) ||
+                (stream && stream.thumbnail) ||
+                index
+            );
             const targetSubhead = activeSubhead ? `${activeSubhead} / ${thumbIdentifier}` : thumbIdentifier;
 
-            const lookupKeys = [targetSubhead, thumbIdentifier];
-            let hasSubheadThumbnails = false;
-            for (const key of lookupKeys) {
-                const items = getSubheadThumbnailsForTarget(key);
-                if (Array.isArray(items) && items.length > 0) {
-                    hasSubheadThumbnails = true;
-                    break;
-                }
-            }
-
             if (!activeSubhead) {
+                const hasSubheadThumbnails =
+                    pageHasCreatedSubheadThumbnails(targetSubhead) ||
+                    pageHasCreatedSubheadThumbnails(thumbIdentifier);
+
                 if (hasSubheadThumbnails) {
                     const thumbId = encodeURIComponent(targetSubhead);
                     const baseUrl = window.location.href.split('#')[0].split('?')[0];
@@ -996,7 +1002,7 @@
             const parentThumbName = activeSubhead.split(' / ')[0] || activeSubhead;
             selectedThumbnailName = parentThumbName;
             selectedSubheadTitleName = itemTitle;
-            showTwoCardFeature = true;
+            showTwoCardFeature = false;
             updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
         }
 
@@ -1183,12 +1189,13 @@
             const featureParam = params.get('feature');
             const activeThumbId = getActiveDedicatedThumbnailId();
             if (activeThumbId) {
-                const decodedId = decodeURIComponent(activeThumbId);
+                const decodedId = activeThumbId;
                 const parts = decodedId.split(' / ');
                 selectedThumbnailName = parts[0] || decodedId;
                 selectedSubheadTitleName = parts.length > 1 ? parts.slice(1).join(' / ') : '';
                 document.title = `Video Portal - ${resolveHeaderDisplayLabel(selectedThumbnailName, selectedSubheadTitleName)}`;
-                showTwoCardFeature = featureParam === '1';
+                const hasSubheads = pageHasCreatedSubheadThumbnails(decodedId);
+                showTwoCardFeature = !hasSubheads && featureParam === '1';
                 updateTwoCardFeatureLinks(selectedThumbnailName, selectedSubheadTitleName);
             } else {
                 selectedThumbnailName = '';
