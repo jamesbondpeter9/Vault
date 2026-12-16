@@ -34,6 +34,38 @@ const InlineVideoPreview = (() => {
         return /youtube\.com|youtu\.be|player\.vimeo\.com|<iframe/i.test(url);
     }
 
+    function isHlsStreamUrl(url) {
+        if (!url || typeof url !== 'string') return false;
+        if (/\.m3u8(\?|#|$)/i.test(url) || url.includes('.m3u8')) return true;
+        try {
+            const parsed = new URL(url, window.location.origin);
+            const pathAndQuery = `${parsed.pathname}${parsed.search}`.toLowerCase();
+            return pathAndQuery.includes('.m3u8') || pathAndQuery.includes('m3u8') || pathAndQuery.includes('hls');
+        } catch {
+            return /m3u8|hls/i.test(url);
+        }
+    }
+
+    function loadHlsLibraryFallback(onReady) {
+        if (window.Hls) {
+            onReady(window.Hls);
+            return;
+        }
+        const existingScript = document.querySelector('script[data-inline-hls-loader="true"]');
+        if (existingScript) {
+            existingScript.addEventListener('load', () => onReady(window.Hls || null), { once: true });
+            existingScript.addEventListener('error', () => onReady(null), { once: true });
+            return;
+        }
+        const script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+        script.async = true;
+        script.setAttribute('data-inline-hls-loader', 'true');
+        script.onload = () => onReady(window.Hls || null);
+        script.onerror = () => onReady(null);
+        document.head.appendChild(script);
+    }
+
     function stop(card) {
         const entry = activeByCard.get(card);
         if (!entry) return;
@@ -41,6 +73,10 @@ const InlineVideoPreview = (() => {
 
         if (entry.hoverTimer) {
             window.clearTimeout(entry.hoverTimer);
+        }
+
+        if (entry.retryTimer) {
+            window.clearTimeout(entry.retryTimer);
         }
 
         if (entry.hls) {
@@ -80,7 +116,7 @@ const InlineVideoPreview = (() => {
         const thumb = card.querySelector('.mondrian-thumb');
         if (!thumb) return;
 
-        const state = { hoverTimer: null, mediaEl: null, hls: null };
+        const state = { hoverTimer: null, retryTimer: null, mediaEl: null, hls: null };
         activeByCard.set(card, state);
 
         state.hoverTimer = window.setTimeout(() => {
@@ -117,28 +153,160 @@ const InlineVideoPreview = (() => {
                 if (img) img.style.opacity = '0';
             };
 
-            video.addEventListener('canplay', revealVideo, { once: true });
-            video.addEventListener('playing', revealVideo, { once: true });
-            video.addEventListener('error', () => stop(card), { once: true });
-
-            if (mediaUrl.includes('.m3u8') && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
-                const hls = new window.Hls({
-                    enableWorker: true,
-                    lowLatencyMode: false,
-                    maxBufferLength: 10,
-                    maxMaxBufferLength: 20
-                });
-                state.hls = hls;
-                hls.loadSource(mediaUrl);
-                hls.attachMedia(video);
-                hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+            const attemptPlay = () => {
+                if (!activeByCard.has(card) || !card.matches(':hover')) return;
+                try {
+                    video.muted = true;
                     const p = video.play();
                     if (p && typeof p.catch === 'function') p.catch(() => {});
+                } catch {}
+            };
+
+            video.addEventListener('loadedmetadata', () => {
+                revealVideo();
+                attemptPlay();
+            });
+            video.addEventListener('loadeddata', () => {
+                revealVideo();
+                attemptPlay();
+            });
+            video.addEventListener('canplay', revealVideo, { once: true });
+            video.addEventListener('playing', revealVideo, { once: true });
+
+            const isHls = isHlsStreamUrl(mediaUrl);
+
+            const attachHlsInstance = (HlsLib, forceAttach = false) => {
+                if (!activeByCard.has(card) || !card.matches(':hover')) return;
+                if (!HlsLib || !HlsLib.isSupported()) {
+                    video.src = mediaUrl;
+                    attemptPlay();
+                    return;
+                }
+
+                if (state.hls) {
+                    try { state.hls.destroy(); } catch {}
+                    state.hls = null;
+                }
+
+                try {
+                    video.removeAttribute('src');
+                    video.load();
+                } catch {}
+
+                const hls = new HlsLib({
+                    enableWorker: true,
+                    lowLatencyMode: false,
+                    maxBufferLength: 12,
+                    maxMaxBufferLength: 24,
+                    backBufferLength: 10
                 });
+                state.hls = hls;
+
+                let networkRecoveries = 0;
+                let mediaRecoveries = 0;
+                let manifestRetryDone = false;
+
+                hls.on(HlsLib.Events.MANIFEST_PARSED, () => {
+                    revealVideo();
+                    attemptPlay();
+                });
+
+                hls.on(HlsLib.Events.FRAG_LOADED, () => {
+                    if (video.readyState >= 2) {
+                        revealVideo();
+                        attemptPlay();
+                    }
+                });
+
+                hls.on(HlsLib.Events.ERROR, (_event, data) => {
+                    if (!data || !activeByCard.has(card)) return;
+                    if (!data.fatal) return;
+
+                    try {
+                        if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR) {
+                            if (networkRecoveries < 3) {
+                                networkRecoveries += 1;
+                                hls.startLoad(-1);
+                            } else if (!manifestRetryDone) {
+                                manifestRetryDone = true;
+                                hls.loadSource(mediaUrl);
+                            } else if (forceAttach) {
+                                hls.destroy();
+                                state.hls = null;
+                                video.src = mediaUrl;
+                                attemptPlay();
+                            }
+                        } else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
+                            if (mediaRecoveries < 3) {
+                                mediaRecoveries += 1;
+                                hls.recoverMediaError();
+                                window.setTimeout(attemptPlay, 120);
+                            } else {
+                                hls.destroy();
+                                state.hls = null;
+                            }
+                        } else {
+                            hls.destroy();
+                            state.hls = null;
+                        }
+                    } catch {}
+                });
+
+                hls.loadSource(mediaUrl);
+                hls.attachMedia(video);
+            };
+
+            video.addEventListener('error', () => {
+                if (!activeByCard.has(card)) return;
+                if (isHls && !state.hls) {
+                    loadHlsLibraryFallback((HlsLib) => {
+                        if (HlsLib) {
+                            attachHlsInstance(HlsLib, false);
+                        } else {
+                            stop(card);
+                        }
+                    });
+                    return;
+                }
+                if (isHls && state.hls && !state._hlsFallbackTried) {
+                    state._hlsFallbackTried = true;
+                    state.retryTimer = window.setTimeout(() => {
+                        if (activeByCard.has(card) && card.matches(':hover') && state.hls) {
+                            try { state.hls.recoverMediaError(); } catch {}
+                            attemptPlay();
+                        }
+                    }, 350);
+                    return;
+                }
+                stop(card);
+            });
+
+            const nativeHlsSupport = video.canPlayType('application/vnd.apple.mpegurl') ||
+                video.canPlayType('application/x-mpegURL');
+
+            if (isHls && !nativeHlsSupport) {
+                if (window.Hls && window.Hls.isSupported()) {
+                    attachHlsInstance(window.Hls, true);
+                } else {
+                    loadHlsLibraryFallback((HlsLib) => {
+                        if (HlsLib && HlsLib.isSupported()) {
+                            attachHlsInstance(HlsLib, true);
+                        } else {
+                            video.src = mediaUrl;
+                            attemptPlay();
+                        }
+                    });
+                }
             } else {
                 video.src = mediaUrl;
-                const p = video.play();
-                if (p && typeof p.catch === 'function') p.catch(() => {});
+                attemptPlay();
+                if (isHls) {
+                    state.retryTimer = window.setTimeout(() => {
+                        if (activeByCard.has(card) && card.matches(':hover') && video.readyState < 2 && window.Hls) {
+                            attachHlsInstance(window.Hls, false);
+                        }
+                    }, 1800);
+                }
             }
 
             thumb.appendChild(video);
