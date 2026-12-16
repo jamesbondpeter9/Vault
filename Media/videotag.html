@@ -506,6 +506,10 @@
             const pageJumpInput = document.getElementById('pageJumpInput');
 
             const applyInlinePreviewFit = (videoEl, thumbBox, cardEl) => {
+                if (typeof InlineVideoPreviewThumbnailAutomation !== 'undefined' && typeof InlineVideoPreviewThumbnailAutomation.fitVideoInThumbnail === 'function') {
+                    InlineVideoPreviewThumbnailAutomation.fitVideoInThumbnail(videoEl, thumbBox, cardEl);
+                    return;
+                }
                 if (!videoEl || !thumbBox) return;
                 const boxRect = thumbBox.getBoundingClientRect();
                 const boxW = boxRect.width || thumbBox.clientWidth || 1;
@@ -566,6 +570,9 @@
                 if (!cardEl || !thumbBox || !streamItem) return;
                 if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.attach === 'function') {
                     InlineVideoPreview.attach(cardEl, streamItem);
+                }
+                if (typeof InlineVideoPreviewThumbnailAutomation !== 'undefined' && typeof InlineVideoPreviewThumbnailAutomation.bindCardAutomation === 'function') {
+                    InlineVideoPreviewThumbnailAutomation.bindCardAutomation(cardEl);
                 }
 
                 const syncFit = () => {
