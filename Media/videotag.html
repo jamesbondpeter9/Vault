@@ -555,11 +555,30 @@
             };
 
             const thumbObservers = new WeakMap();
+            const thumbResizeObservers = new WeakMap();
             const bindInlinePreviewToCard = (cardEl, thumbBox, streamItem) => {
                 if (!cardEl || !thumbBox || !streamItem) return;
                 if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.attach === 'function') {
                     InlineVideoPreview.attach(cardEl, streamItem);
                 }
+
+                const syncFit = () => {
+                    const activeVideo = thumbBox.querySelector('video.inline-hover-video');
+                    if (activeVideo) {
+                        applyInlinePreviewFit(activeVideo, thumbBox, cardEl);
+                    }
+                };
+
+                const attachVideoAutoFit = (videoNode) => {
+                    if (!videoNode || videoNode._autoFitBound) return;
+                    videoNode._autoFitBound = true;
+                    applyInlinePreviewFit(videoNode, thumbBox, cardEl);
+                    videoNode.addEventListener('loadedmetadata', syncFit);
+                    videoNode.addEventListener('loadeddata', syncFit);
+                    videoNode.addEventListener('canplay', syncFit, { once: true });
+                    videoNode.addEventListener('playing', syncFit, { once: true });
+                    videoNode.addEventListener('resize', syncFit);
+                };
 
                 if (!thumbObservers.has(thumbBox)) {
                     const observer = new MutationObserver((mutations) => {
@@ -571,10 +590,8 @@
                                     addedNode.tagName === 'VIDEO' &&
                                     addedNode.classList.contains('inline-hover-video')
                                 ) {
-                                    applyInlinePreviewFit(addedNode, thumbBox, cardEl);
-                                    addedNode.addEventListener('loadedmetadata', () => {
-                                        applyInlinePreviewFit(addedNode, thumbBox, cardEl);
-                                    }, { once: true });
+                                    attachVideoAutoFit(addedNode);
+                                    window.requestAnimationFrame(syncFit);
                                 }
                             }
                         }
@@ -583,25 +600,45 @@
                     thumbObservers.set(thumbBox, observer);
                 }
 
-                const syncFit = () => {
-                    const activeVideo = thumbBox.querySelector('video.inline-hover-video');
-                    if (activeVideo) {
-                        applyInlinePreviewFit(activeVideo, thumbBox, cardEl);
-                    }
-                };
+                if (typeof ResizeObserver !== 'undefined' && !thumbResizeObservers.has(thumbBox)) {
+                    const resizeObserver = new ResizeObserver(() => {
+                        syncFit();
+                    });
+                    resizeObserver.observe(thumbBox);
+                    thumbResizeObservers.set(thumbBox, resizeObserver);
+                }
 
                 if (!cardEl._inlineFitBound) {
                     cardEl._inlineFitBound = true;
                     cardEl.addEventListener('mouseenter', () => {
                         syncFit();
                         window.setTimeout(syncFit, 220);
+                        window.setTimeout(syncFit, 650);
                     });
                     cardEl.addEventListener('focusin', () => {
                         syncFit();
                         window.setTimeout(syncFit, 220);
+                        window.setTimeout(syncFit, 650);
                     });
                 }
             };
+
+            if (!window._inlinePreviewAutoAdjustBound) {
+                window._inlinePreviewAutoAdjustBound = true;
+                const adjustAllVisiblePreviews = () => {
+                    grid.querySelectorAll('.mondrian-card').forEach((cardEl) => {
+                        const thumbBox = cardEl.querySelector('.mondrian-thumb');
+                        const activeVideo = thumbBox ? thumbBox.querySelector('video.inline-hover-video') : null;
+                        if (thumbBox && activeVideo) {
+                            applyInlinePreviewFit(activeVideo, thumbBox, cardEl);
+                        }
+                    });
+                };
+                window.addEventListener('resize', adjustAllVisiblePreviews, { passive: true });
+                window.addEventListener('orientationchange', () => {
+                    window.setTimeout(adjustAllVisiblePreviews, 180);
+                }, { passive: true });
+            }
 
             if (matchedStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 60px;">${isCategoryTagRequest ? 'No tagged videos found for this category.' : 'No tagged videos found for this model.'}</div>`;
