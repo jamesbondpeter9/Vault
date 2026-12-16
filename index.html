@@ -438,6 +438,7 @@
     <script src="config.js"></script>
     <script src="Media/storage.js"></script>
     <script src="github-sync.js"></script>
+    <script src="Media/inline-preview.js"></script>
     <script>
         let currentPage = 1;
         const pageSize = 20;
@@ -553,6 +554,10 @@
                     </div>`;
             
                 grid.appendChild(card);
+
+                if (typeof InlineVideoPreview !== 'undefined') {
+                    InlineVideoPreview.attach(card, stream);
+                }
 
                 if (stream.thumbnail) {
                     const img = card.querySelector('.lazy-thumb');
