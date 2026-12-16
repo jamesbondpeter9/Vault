@@ -274,7 +274,6 @@
     <script src="../config.js"></script>
     <script src="storage.js"></script>
     <script src="../github-sync.js"></script>
-    <script src="../inline-preview.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', async () => {
             let allStreams = [];
@@ -510,141 +509,6 @@
             const nextPageBtn = document.getElementById('nextPageBtn');
             const pageJumpInput = document.getElementById('pageJumpInput');
 
-            const applyInlinePreviewFit = (videoEl, thumbDiv, cardEl) => {
-                if (!videoEl || !thumbDiv) return;
-                const boxRect = thumbDiv.getBoundingClientRect();
-                const boxW = boxRect.width || thumbDiv.clientWidth || 1;
-                const boxH = boxRect.height || thumbDiv.clientHeight || 1;
-                const boxRatio = boxW / Math.max(1, boxH);
-
-                const imgEl = thumbDiv.querySelector('img.lazy-thumb');
-                let mediaW = videoEl.videoWidth || 0;
-                let mediaH = videoEl.videoHeight || 0;
-                if ((!mediaW || !mediaH) && imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
-                    mediaW = imgEl.naturalWidth;
-                    mediaH = imgEl.naturalHeight;
-                }
-
-                const isMobile = window.matchMedia && window.matchMedia('(max-width: 500px)').matches;
-                if (isMobile) {
-                    videoEl.style.objectFit = 'cover';
-                    videoEl.style.objectPosition = 'left center';
-                    videoEl.style.borderRadius = '6px';
-                    videoEl.style.width = '100%';
-                    videoEl.style.height = '100%';
-                    return;
-                }
-
-                videoEl.style.borderRadius = '12px';
-                videoEl.style.width = '100%';
-                videoEl.style.height = '100%';
-
-                if (mediaW > 0 && mediaH > 0 && boxW > 0 && boxH > 0) {
-                    const mediaRatio = mediaW / mediaH;
-                    const ratioDiff = Math.abs(mediaRatio - boxRatio) / Math.max(mediaRatio, boxRatio);
-                    if (ratioDiff > 0.45) {
-                        videoEl.style.objectFit = 'fill';
-                        videoEl.style.objectPosition = 'center';
-                    } else {
-                        videoEl.style.objectFit = 'cover';
-                        videoEl.style.objectPosition = 'center';
-                    }
-                } else {
-                    videoEl.style.objectFit = 'cover';
-                    videoEl.style.objectPosition = 'center';
-                }
-
-                if (cardEl && cardEl.classList.contains('square')) {
-                    videoEl.style.objectPosition = 'center';
-                }
-            };
-
-            const thumbObservers = new WeakMap();
-            const thumbResizeObservers = new WeakMap();
-            const bindInlinePreviewToCard = (cardEl, thumbDiv, streamItem) => {
-                if (!cardEl || !thumbDiv || !streamItem) return;
-                if (typeof InlineVideoPreview !== 'undefined' && typeof InlineVideoPreview.attach === 'function') {
-                    InlineVideoPreview.attach(cardEl, streamItem);
-                }
-
-                const syncFit = () => {
-                    const activeVideo = thumbDiv.querySelector('video.inline-hover-video');
-                    if (activeVideo) {
-                        applyInlinePreviewFit(activeVideo, thumbDiv, cardEl);
-                    }
-                };
-
-                const attachVideoAutoFit = (videoNode) => {
-                    if (!videoNode || videoNode._autoFitBound) return;
-                    videoNode._autoFitBound = true;
-                    applyInlinePreviewFit(videoNode, thumbDiv, cardEl);
-                    videoNode.addEventListener('loadedmetadata', syncFit);
-                    videoNode.addEventListener('loadeddata', syncFit);
-                    videoNode.addEventListener('canplay', syncFit, { once: true });
-                    videoNode.addEventListener('playing', syncFit, { once: true });
-                    videoNode.addEventListener('resize', syncFit);
-                };
-
-                if (!thumbObservers.has(thumbDiv)) {
-                    const observer = new MutationObserver((mutations) => {
-                        for (const mutation of mutations) {
-                            for (const addedNode of mutation.addedNodes) {
-                                if (
-                                    addedNode &&
-                                    addedNode.nodeType === 1 &&
-                                    addedNode.tagName === 'VIDEO' &&
-                                    addedNode.classList.contains('inline-hover-video')
-                                ) {
-                                    attachVideoAutoFit(addedNode);
-                                    window.requestAnimationFrame(syncFit);
-                                }
-                            }
-                        }
-                    });
-                    observer.observe(thumbDiv, { childList: true });
-                    thumbObservers.set(thumbDiv, observer);
-                }
-
-                if (typeof ResizeObserver !== 'undefined' && !thumbResizeObservers.has(thumbDiv)) {
-                    const resizeObserver = new ResizeObserver(() => {
-                        syncFit();
-                    });
-                    resizeObserver.observe(thumbDiv);
-                    thumbResizeObservers.set(thumbDiv, resizeObserver);
-                }
-
-                if (!cardEl._inlineFitBound) {
-                    cardEl._inlineFitBound = true;
-                    cardEl.addEventListener('mouseenter', () => {
-                        syncFit();
-                        window.setTimeout(syncFit, 220);
-                        window.setTimeout(syncFit, 650);
-                    });
-                    cardEl.addEventListener('focusin', () => {
-                        syncFit();
-                        window.setTimeout(syncFit, 220);
-                        window.setTimeout(syncFit, 650);
-                    });
-                }
-            };
-
-            if (!window._inlinePreviewAutoAdjustBound) {
-                window._inlinePreviewAutoAdjustBound = true;
-                const adjustAllVisiblePreviews = () => {
-                    grid.querySelectorAll('.mondrian-card').forEach((cardEl) => {
-                        const thumbDiv = cardEl.querySelector('.mondrian-thumb');
-                        const activeVideo = thumbDiv ? thumbDiv.querySelector('video.inline-hover-video') : null;
-                        if (thumbDiv && activeVideo) {
-                            applyInlinePreviewFit(activeVideo, thumbDiv, cardEl);
-                        }
-                    });
-                };
-                window.addEventListener('resize', adjustAllVisiblePreviews, { passive: true });
-                window.addEventListener('orientationchange', () => {
-                    window.setTimeout(adjustAllVisiblePreviews, 180);
-                }, { passive: true });
-            }
-
             if (matchedStreams.length === 0) {
                 grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 60px;">No tagged movies found for this category.</div>`;
                 return;
@@ -741,10 +605,6 @@
                             } else {
                                 card.className = 'mondrian-card square';
                             }
-                            const activeVideo = thumbDiv.querySelector('video.inline-hover-video');
-                            if (activeVideo) {
-                                applyInlinePreviewFit(activeVideo, thumbDiv, card);
-                            }
                         };
                         thumbDiv.appendChild(img);
                     } else {
@@ -760,7 +620,6 @@
                     thumbDiv.appendChild(overlay);
 
                     card.appendChild(thumbDiv);
-                    bindInlinePreviewToCard(card, thumbDiv, stream);
                     fragment.appendChild(card);
                 });
 
