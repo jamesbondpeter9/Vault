@@ -468,13 +468,13 @@
             if (!grid) return;
 
             const cards = Array.from(grid.querySelectorAll('.mondrian-card'));
-            if (cards.length === 0) return;
-
             const isMobileViewport = window.innerWidth <= 500;
+
             grid.style.setProperty('display', 'grid', 'important');
             grid.style.setProperty('grid-template-columns', 'repeat(2, minmax(0, 1fr))', 'important');
             grid.style.setProperty('grid-auto-rows', 'auto', 'important');
             grid.style.setProperty('grid-auto-flow', 'row', 'important');
+            grid.style.setProperty('align-items', 'start', 'important');
             grid.style.setProperty('overflow', 'visible', 'important');
             if (isMobileViewport) {
                 grid.style.setProperty('gap', '6px', 'important');
@@ -482,11 +482,11 @@
             }
 
             cards.forEach((card) => {
-                card.style.gridColumn = 'span 1';
-                card.style.gridRow = 'auto';
-                card.style.width = '100%';
-                card.style.height = '';
-                card.style.maxHeight = '';
+                card.style.setProperty('grid-column', 'span 1', 'important');
+                card.style.setProperty('grid-row', 'auto', 'important');
+                card.style.setProperty('width', '100%', 'important');
+                card.style.setProperty('height', 'auto', 'important');
+                card.style.setProperty('max-height', 'none', 'important');
 
                 const imgEl = card.querySelector('.mondrian-thumb img.lazy-thumb');
                 const videoEl = card.querySelector('.mondrian-thumb video.inline-hover-video');
@@ -504,37 +504,17 @@
 
                 if (natW > 0 && natH > 0) {
                     card.dataset.imgResolution = `${natW}x${natH}`;
-                    // Clamp extreme ratios slightly so paired 2-column thumbnails stay balanced
-                    const rawRatio = natW / natH;
-                    const clampedRatio = Math.max(0.5625, Math.min(2.35, rawRatio));
-                    card.style.aspectRatio = `${natW} / ${natH}`;
-                    card.style.maxAspectRatio = `${clampedRatio}`;
+                    card.style.setProperty('aspect-ratio', `${natW} / ${natH}`, 'important');
                 } else {
-                    card.style.aspectRatio = isMobileViewport ? '16 / 11' : '16 / 9';
+                    card.style.setProperty('aspect-ratio', isMobileViewport ? '16 / 11' : '16 / 9', 'important');
                 }
 
                 const thumb = card.querySelector('.mondrian-thumb');
                 if (thumb) {
-                    thumb.style.height = '';
-                    thumb.style.maxHeight = '';
+                    thumb.style.setProperty('height', '100%', 'important');
+                    thumb.style.setProperty('max-height', 'none', 'important');
                 }
             });
-
-            // Equalize height per horizontal row of 2 thumbnails so each row aligns cleanly
-            for (let i = 0; i < cards.length; i += 2) {
-                const pair = cards.slice(i, i + 2);
-                const maxPairHeight = pair.reduce((maxH, card) => {
-                    const h = card.getBoundingClientRect().height || card.offsetHeight || 0;
-                    return Math.max(maxH, h);
-                }, 0);
-
-                if (maxPairHeight > 0) {
-                    pair.forEach((card) => {
-                        card.style.height = `${maxPairHeight.toFixed(2)}px`;
-                        card.style.maxHeight = `${maxPairHeight.toFixed(2)}px`;
-                    });
-                }
-            }
         }
 
         window.addEventListener('resize', () => {
