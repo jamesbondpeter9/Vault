@@ -463,7 +463,7 @@
         const pageSize = 20;
         let currentSearchQuery = '';
 
-        function applyTwoThumbnailsPerRowAutomation() {
+        function applyImageResolutionThumbnailAutomation() {
             const grid = document.getElementById('streamsGrid');
             if (!grid) return;
 
@@ -481,14 +481,37 @@
                 grid.style.setProperty('padding', '0 0.5px', 'important');
             }
 
-            // Reset prior automated sizing before measuring natural 2-column row proportions
             cards.forEach((card) => {
                 card.style.gridColumn = 'span 1';
                 card.style.gridRow = 'auto';
                 card.style.width = '100%';
                 card.style.height = '';
                 card.style.maxHeight = '';
-                card.style.aspectRatio = isMobileViewport ? '16 / 11' : '4 / 3';
+
+                const imgEl = card.querySelector('.mondrian-thumb img.lazy-thumb');
+                const videoEl = card.querySelector('.mondrian-thumb video.inline-hover-video');
+
+                let natW = 0;
+                let natH = 0;
+
+                if (videoEl && videoEl.videoWidth && videoEl.videoHeight) {
+                    natW = videoEl.videoWidth;
+                    natH = videoEl.videoHeight;
+                } else if (imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
+                    natW = imgEl.naturalWidth;
+                    natH = imgEl.naturalHeight;
+                }
+
+                if (natW > 0 && natH > 0) {
+                    card.dataset.imgResolution = `${natW}x${natH}`;
+                    // Clamp extreme ratios slightly so paired 2-column thumbnails stay balanced
+                    const rawRatio = natW / natH;
+                    const clampedRatio = Math.max(0.5625, Math.min(2.35, rawRatio));
+                    card.style.aspectRatio = `${natW} / ${natH}`;
+                    card.style.maxAspectRatio = `${clampedRatio}`;
+                } else {
+                    card.style.aspectRatio = isMobileViewport ? '16 / 11' : '16 / 9';
+                }
 
                 const thumb = card.querySelector('.mondrian-thumb');
                 if (thumb) {
@@ -497,7 +520,7 @@
                 }
             });
 
-            // Pair cards into rows of 2 thumbnails per horizontal row and match row heights
+            // Equalize height per horizontal row of 2 thumbnails so each row aligns cleanly
             for (let i = 0; i < cards.length; i += 2) {
                 const pair = cards.slice(i, i + 2);
                 const maxPairHeight = pair.reduce((maxH, card) => {
@@ -514,36 +537,12 @@
             }
         }
 
-        function applyFivePercentThumbnailHeightReduction() {
-            applyTwoThumbnailsPerRowAutomation();
-
-            const cards = document.querySelectorAll('#streamsGrid .mondrian-card');
-            cards.forEach((card) => {
-                const thumb = card.querySelector('.mondrian-thumb');
-                if (thumb) {
-                    thumb.style.height = '';
-                    thumb.style.maxHeight = '';
-                }
-
-                const baseHeight = card.getBoundingClientRect().height || card.offsetHeight;
-                if (baseHeight > 0) {
-                    const reducedHeight = `${(baseHeight * 0.95).toFixed(2)}px`;
-                    card.style.height = reducedHeight;
-                    card.style.maxHeight = reducedHeight;
-                    if (thumb) {
-                        thumb.style.height = '100%';
-                        thumb.style.maxHeight = '100%';
-                    }
-                }
-            });
-        }
-
         window.addEventListener('resize', () => {
-            window.requestAnimationFrame(applyFivePercentThumbnailHeightReduction);
+            window.requestAnimationFrame(applyImageResolutionThumbnailAutomation);
         }, { passive: true });
 
         window.addEventListener('orientationchange', () => {
-            window.requestAnimationFrame(applyFivePercentThumbnailHeightReduction);
+            window.requestAnimationFrame(applyImageResolutionThumbnailAutomation);
         }, { passive: true });
 
         function portalLogout() {
@@ -697,11 +696,11 @@
                             existingVideo._thumbFitBound = true;
                             existingVideo.addEventListener('loadedmetadata', () => {
                                 applyThumbnailFitToVideo(existingVideo);
-                                applyFivePercentThumbnailHeightReduction();
+                                applyImageResolutionThumbnailAutomation();
                             });
                         }
                     }
-                    applyFivePercentThumbnailHeightReduction();
+                    applyImageResolutionThumbnailAutomation();
                 };
 
                 if (typeof InlineVideoPreview !== 'undefined') {
@@ -735,7 +734,7 @@
                                 }
                             }
                             syncInlinePreviewFit();
-                            applyFivePercentThumbnailHeightReduction();
+                            applyImageResolutionThumbnailAutomation();
                         };
                         
                         if (img.complete) {
@@ -781,7 +780,7 @@
                 paginationBar.appendChild(newNextBtn);
             }
 
-            window.requestAnimationFrame(applyFivePercentThumbnailHeightReduction);
+            window.requestAnimationFrame(applyImageResolutionThumbnailAutomation);
         }
     </script>
 </body>
