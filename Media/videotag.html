@@ -522,6 +522,66 @@
             const nextPageBtn = document.getElementById('nextPageBtn');
             const pageJumpInput = document.getElementById('pageJumpInput');
 
+            function applyImageResolutionThumbnailAutomation() {
+                if (!grid) return;
+
+                const cards = Array.from(grid.querySelectorAll('.mondrian-card'));
+                const isMobileViewport = window.innerWidth <= 500;
+
+                grid.style.setProperty('display', 'grid', 'important');
+                grid.style.setProperty('grid-template-columns', 'repeat(2, minmax(0, 1fr))', 'important');
+                grid.style.setProperty('grid-auto-rows', 'auto', 'important');
+                grid.style.setProperty('grid-auto-flow', 'row', 'important');
+                grid.style.setProperty('align-items', 'start', 'important');
+                grid.style.setProperty('overflow', 'visible', 'important');
+                if (isMobileViewport) {
+                    grid.style.setProperty('gap', '6px', 'important');
+                }
+
+                cards.forEach((card) => {
+                    card.style.setProperty('grid-column', 'span 1', 'important');
+                    card.style.setProperty('grid-row', 'auto', 'important');
+                    card.style.setProperty('width', '100%', 'important');
+                    card.style.setProperty('height', 'auto', 'important');
+                    card.style.setProperty('max-height', 'none', 'important');
+
+                    const imgEl = card.querySelector('.mondrian-thumb img.lazy-thumb');
+                    const videoEl = card.querySelector('.mondrian-thumb video.inline-hover-video');
+
+                    let natW = 0;
+                    let natH = 0;
+
+                    if (videoEl && videoEl.videoWidth && videoEl.videoHeight) {
+                        natW = videoEl.videoWidth;
+                        natH = videoEl.videoHeight;
+                    } else if (imgEl && imgEl.naturalWidth && imgEl.naturalHeight) {
+                        natW = imgEl.naturalWidth;
+                        natH = imgEl.naturalHeight;
+                    }
+
+                    if (natW > 0 && natH > 0) {
+                        card.dataset.imgResolution = `${natW}x${natH}`;
+                        card.style.setProperty('aspect-ratio', `${natW} / ${natH}`, 'important');
+                    } else {
+                        card.style.setProperty('aspect-ratio', isMobileViewport ? '16 / 11' : '16 / 9', 'important');
+                    }
+
+                    const thumb = card.querySelector('.mondrian-thumb');
+                    if (thumb) {
+                        thumb.style.setProperty('height', '100%', 'important');
+                        thumb.style.setProperty('max-height', 'none', 'important');
+                    }
+                });
+            }
+
+            window.addEventListener('resize', () => {
+                window.requestAnimationFrame(applyImageResolutionThumbnailAutomation);
+            }, { passive: true });
+
+            window.addEventListener('orientationchange', () => {
+                window.requestAnimationFrame(applyImageResolutionThumbnailAutomation);
+            }, { passive: true });
+
             const applyInlinePreviewFit = (videoEl, thumbBox, cardEl) => {
                 if (!videoEl || !thumbBox) return;
                 const imgEl = thumbBox.querySelector('img.lazy-thumb');
@@ -565,11 +625,21 @@
                         applyInlinePreviewFit(existingVideo, thumbBox, cardEl);
                         if (!existingVideo._thumbFitBound) {
                             existingVideo._thumbFitBound = true;
-                            existingVideo.addEventListener('loadedmetadata', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
-                            existingVideo.addEventListener('loadeddata', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
-                            existingVideo.addEventListener('canplay', () => applyInlinePreviewFit(existingVideo, thumbBox, cardEl));
+                            existingVideo.addEventListener('loadedmetadata', () => {
+                                applyInlinePreviewFit(existingVideo, thumbBox, cardEl);
+                                applyImageResolutionThumbnailAutomation();
+                            });
+                            existingVideo.addEventListener('loadeddata', () => {
+                                applyInlinePreviewFit(existingVideo, thumbBox, cardEl);
+                                applyImageResolutionThumbnailAutomation();
+                            });
+                            existingVideo.addEventListener('canplay', () => {
+                                applyInlinePreviewFit(existingVideo, thumbBox, cardEl);
+                                applyImageResolutionThumbnailAutomation();
+                            });
                         }
                     }
+                    applyImageResolutionThumbnailAutomation();
                 };
 
                 if (!thumbObservers.has(thumbBox) && typeof MutationObserver !== 'undefined') {
@@ -609,6 +679,7 @@
                             applyInlinePreviewFit(videoEl, thumbBox, parentCard);
                         }
                     });
+                    applyImageResolutionThumbnailAutomation();
                 };
 
                 window.addEventListener('resize', syncAllTagPreviews, { passive: true });
@@ -717,6 +788,7 @@
                             if (activeVideo) {
                                 applyInlinePreviewFit(activeVideo, thumbBox, card);
                             }
+                            applyImageResolutionThumbnailAutomation();
                         };
                         thumbBox.appendChild(img);
                     } else {
@@ -745,6 +817,8 @@
                         applyInlinePreviewFit(videoEl, thumbBox, parentCard);
                     }
                 });
+
+                applyImageResolutionThumbnailAutomation();
 
                 if (displayedStreams.length > pageSize) {
                     paginationBar.style.display = 'flex';
