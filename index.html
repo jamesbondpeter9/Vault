@@ -463,12 +463,62 @@
         const pageSize = 20;
         let currentSearchQuery = '';
 
-        function applyFivePercentThumbnailHeightReduction() {
-            const cards = document.querySelectorAll('#streamsGrid .mondrian-card');
+        function applyTwoThumbnailsPerRowAutomation() {
+            const grid = document.getElementById('streamsGrid');
+            if (!grid) return;
+
+            const cards = Array.from(grid.querySelectorAll('.mondrian-card'));
+            if (cards.length === 0) return;
+
+            const isMobileViewport = window.innerWidth <= 500;
+            grid.style.setProperty('display', 'grid', 'important');
+            grid.style.setProperty('grid-template-columns', 'repeat(2, minmax(0, 1fr))', 'important');
+            grid.style.setProperty('grid-auto-rows', 'auto', 'important');
+            grid.style.setProperty('grid-auto-flow', 'row', 'important');
+            grid.style.setProperty('overflow', 'visible', 'important');
+            if (isMobileViewport) {
+                grid.style.setProperty('gap', '6px', 'important');
+                grid.style.setProperty('padding', '0 0.5px', 'important');
+            }
+
+            // Reset prior automated sizing before measuring natural 2-column row proportions
             cards.forEach((card) => {
+                card.style.gridColumn = 'span 1';
+                card.style.gridRow = 'auto';
+                card.style.width = '100%';
                 card.style.height = '';
                 card.style.maxHeight = '';
+                card.style.aspectRatio = isMobileViewport ? '16 / 11' : '4 / 3';
 
+                const thumb = card.querySelector('.mondrian-thumb');
+                if (thumb) {
+                    thumb.style.height = '';
+                    thumb.style.maxHeight = '';
+                }
+            });
+
+            // Pair cards into rows of 2 thumbnails per horizontal row and match row heights
+            for (let i = 0; i < cards.length; i += 2) {
+                const pair = cards.slice(i, i + 2);
+                const maxPairHeight = pair.reduce((maxH, card) => {
+                    const h = card.getBoundingClientRect().height || card.offsetHeight || 0;
+                    return Math.max(maxH, h);
+                }, 0);
+
+                if (maxPairHeight > 0) {
+                    pair.forEach((card) => {
+                        card.style.height = `${maxPairHeight.toFixed(2)}px`;
+                        card.style.maxHeight = `${maxPairHeight.toFixed(2)}px`;
+                    });
+                }
+            }
+        }
+
+        function applyFivePercentThumbnailHeightReduction() {
+            applyTwoThumbnailsPerRowAutomation();
+
+            const cards = document.querySelectorAll('#streamsGrid .mondrian-card');
+            cards.forEach((card) => {
                 const thumb = card.querySelector('.mondrian-thumb');
                 if (thumb) {
                     thumb.style.height = '';
