@@ -465,6 +465,35 @@
                 return low === 'movie' || low === 'movies' || low === 'movie tag';
             };
 
+            const isStreamMovieTagged = (stream) => {
+                if (!stream) return false;
+                const studiosLower = getStudioNames(stream).map(st => st.toLowerCase());
+                const streamTagType = String(stream.tagType || stream.tag_type || stream.tagMode || stream.type || '').trim().toLowerCase();
+                return studiosLower.some(st => isMovieTagValue(st)) || isMovieTagValue(streamTagType);
+            };
+
+            async function fetchMovieTaggedFromMediaVideosJson() {
+                const candidatePaths = [
+                    `./videos.json?t=${Date.now()}`,
+                    `../Media/videos.json?t=${Date.now()}`
+                ];
+                for (const url of candidatePaths) {
+                    try {
+                        const res = await fetch(url, { cache: 'no-store' });
+                        if (res && res.ok) {
+                            const data = await res.json();
+                            const list = Array.isArray(data)
+                                ? data
+                                : (Array.isArray(data && data.streams) ? data.streams : (Array.isArray(data && data.videos) ? data.videos : []));
+                            return list.filter(item => isStreamMovieTagged(item));
+                        }
+                    } catch (err) {
+                        console.warn('fetchMovieTaggedFromMediaVideosJson error:', err);
+                    }
+                }
+                return [];
+            }
+
             const hasMovieAndThumbnailTitle = (stream) => {
                 if (!stream) return false;
                 if (targetNamesLower.size === 0) return false;
@@ -492,7 +521,9 @@
                 return matchesStudioName || matchesThumbTitle;
             };
 
-            const taggedFromMediaJson = mediaJsonStreams.filter(stream => hasMovieAndThumbnailTitle(stream));
+            const movieTaggedFromMediaJson = await fetchMovieTaggedFromMediaVideosJson();
+            const taggedFromMediaJson = (mediaJsonStreams.length > 0 ? mediaJsonStreams : movieTaggedFromMediaJson)
+                .filter(stream => targetNamesLower.size > 0 ? hasMovieAndThumbnailTitle(stream) : isStreamMovieTagged(stream));
 
             const seenStreamKeys = new Set();
             const getStreamKey = (s) => `${s && s.url ? s.url : ''}::${s && s.title ? s.title : ''}`;
@@ -519,7 +550,9 @@
                 }
             });
 
-            const matchedStreams = allStreams.filter(stream => hasMovieAndThumbnailTitle(stream));
+            const matchedStreams = targetNamesLower.size > 0
+                ? allStreams.filter(stream => hasMovieAndThumbnailTitle(stream))
+                : allStreams.filter(stream => isStreamMovieTagged(stream));
 
             const grid = document.getElementById('tagGrid');
             const paginationBar = document.getElementById('paginationBar');
