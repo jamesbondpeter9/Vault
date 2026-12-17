@@ -429,7 +429,8 @@
         <div class="nav-bar-compact">
             <a href="index.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Home</div></a>
             <a href="Model/models.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Models</div></a>
-            <a href="Media/Category.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Category</div></a>
+            <a href="Media/movietag.html" class="mondrian-nav-card"><div class="mondrian-nav-box">Movie</div></a>
+            <a href="Media/Category.html" class="mondrian-nav-card"><div class="mondrian-nav-box">studio</div></a>
             <a href="Image/photostream.html" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.1rem; font-weight: 800;" title="Photostream">★</div></a>
             <a href="Media/stream.html" class="mondrian-nav-card mobile-hide-nav"><div class="mondrian-nav-box" style="font-size: 1.2rem; font-weight: 900;">+</div></a>
             <a href="javascript:void(0)" onclick="openSearchModal()" class="mondrian-nav-card"><div class="mondrian-nav-box" style="font-size: 1rem; font-weight: 800;" title="Search">🔍</div></a>
@@ -462,6 +463,25 @@
         let currentPage = 1;
         const pageSize = 20;
         let currentSearchQuery = '';
+
+        function isMovieTaggedStream(stream) {
+            if (!stream) return false;
+            const isMovieTagVal = (val) => {
+                const low = String(val || '').trim().toLowerCase();
+                return low === 'movie' || low === 'movies' || low === 'movie tag';
+            };
+            const tagType = String(stream.tagType || stream.tag_type || stream.tagMode || stream.type || '').trim().toLowerCase();
+            if (isMovieTagVal(tagType)) return true;
+
+            const rawStudios = [];
+            if (Array.isArray(stream.studios)) rawStudios.push(...stream.studios);
+            if (typeof stream.studios === 'string') rawStudios.push(...stream.studios.split(','));
+            if (stream.studio) rawStudios.push(stream.studio);
+            if (stream.studioName) rawStudios.push(stream.studioName);
+            if (stream.studio_name) rawStudios.push(stream.studio_name);
+
+            return rawStudios.some(st => isMovieTagVal(st));
+        }
 
         function applyImageResolutionThumbnailAutomation() {
             const grid = document.getElementById('streamsGrid');
@@ -595,7 +615,15 @@
             }
 
             const originalStreams = allStreams;
-            allStreams = allStreams.slice().reverse();
+            const nonMovieStreams = allStreams.filter(stream => !isMovieTaggedStream(stream));
+
+            if (nonMovieStreams.length === 0) {
+                grid.innerHTML = `<div style="grid-column: span 1; text-align: center; color: var(--text-muted); padding: 60px;">No streams found. Click "+" to create your first stream!</div>`;
+                paginationBar.innerHTML = '';
+                return;
+            }
+
+            allStreams = nonMovieStreams.slice().reverse();
 
             const filteredStreams = allStreams.filter(stream => {
                 if (!currentSearchQuery) return true;
