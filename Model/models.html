@@ -497,6 +497,7 @@
         let currentLetterFilter = 'ALL';
         let currentSearchQuery = '';
         let inlineSearchActive = false;
+        let isShuffleActive = false;
         let currentPage = 1;
         const pageSize = 20;
         let modelIndexToDelete = null;
@@ -798,6 +799,17 @@
                 };
                 filterBar.appendChild(btn);
             });
+
+            const shuffleBtn = document.createElement('button');
+            shuffleBtn.className = 'filter-btn';
+            shuffleBtn.textContent = '🔀';
+            shuffleBtn.title = 'Shuffle';
+            shuffleBtn.onclick = () => {
+                isShuffleActive = true;
+                currentPage = 1;
+                renderModels();
+            };
+            filterBar.appendChild(shuffleBtn);
         }
 
         function renderModels() {
@@ -814,6 +826,14 @@
                     return matchesLetter && matchesSearch;
                 })
                 .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+
+            if (isShuffleActive) {
+                for (let i = filtered.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
+                }
+                isShuffleActive = false;
+            }
 
             if (filtered.length === 0) {
                 grid.innerHTML = `<div style="grid-column: span 4; text-align: center; color: var(--text-muted); padding: 60px;">No models found.</div>`;
