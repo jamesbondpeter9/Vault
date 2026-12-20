@@ -2285,6 +2285,12 @@
             "thumbnail": "https://i.postimg.cc/qB1Hr5K5/Ebony-Mystique.jpg",
             "shape": "portrait",
             "createdAt": 1797774836003
+        },
+        {
+            "name": "Gia Derza",
+            "thumbnail": "https://i.postimg.cc/9XLH2nTj/Gia-Derza.jpg",
+            "shape": "portrait",
+            "createdAt": 1797774962936
         }
     ]
 }
