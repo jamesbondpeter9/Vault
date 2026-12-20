@@ -2225,6 +2225,12 @@
             "thumbnail": "https://i.postimg.cc/TP4dYrRs/Beca-Barbie.jpg",
             "shape": "portrait",
             "createdAt": 1797757072184
+        },
+        {
+            "name": "Cecelia Taylor",
+            "thumbnail": "https://i.postimg.cc/PqRXrmtR/Cecelia-Taylor.jpg",
+            "shape": "portrait",
+            "createdAt": 1797757100018
         }
     ]
 }
