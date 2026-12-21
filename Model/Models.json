@@ -2405,6 +2405,12 @@
             "thumbnail": "https://i.postimg.cc/NMRfHTnX/Mackenzie-Page.jpg",
             "shape": "portrait",
             "createdAt": 1797833244043
+        },
+        {
+            "name": "Penny Barber",
+            "thumbnail": "https://i.postimg.cc/9MyF7TkM/Penny-Barber.jpg",
+            "shape": "portrait",
+            "createdAt": 1797833265743
         }
     ]
 }
