@@ -938,6 +938,20 @@
             ],
             "type": "stream",
             "createdAt": 1797919638547
+        },
+        {
+            "title": "Karma rx - 2Drops",
+            "url": "https://tr-689-ds-129.hqcollect.is/hmp4/731670/Karma%20RX%20-%20PART%202%2FVideos%2F2Drops%20-%20Shower.mp4/index.m3u8",
+            "trailerUrl": "",
+            "thumbnail": "https://i.postimg.cc/WztRWwgY/2.jpg",
+            "models": [
+                "Karma Rx"
+            ],
+            "studios": [
+                "Video"
+            ],
+            "type": "stream",
+            "createdAt": 1797920522601
         }
     ]
 }
