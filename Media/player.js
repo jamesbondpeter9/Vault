@@ -7,6 +7,7 @@ const VideoPlayer = {
     _originState: new Map(),
     _activeControllers: new Set(),
     _allowedOrigins: null, // Optional Set or Array of allowed hostnames; null allows same-origin + configured streams
+    _segmentTtlMs: 45000,
 
     _abortActiveRequests() {
         this._activeControllers.forEach((ctrl) => {
@@ -55,6 +56,19 @@ const VideoPlayer = {
             const next = state.queue.shift();
             if (next) next();
         };
+    },
+
+    _getCachedSegment(url) {
+        const entry = this._segmentCache && this._segmentCache.get(url);
+        if (!entry) return null;
+        if (Date.now() - entry.cachedAt > this._segmentTtlMs) {
+            if (entry.objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+                try { URL.revokeObjectURL(entry.objectUrl); } catch {}
+            }
+            this._segmentCache.delete(url);
+            return null;
+        }
+        return entry;
     },
 
     _xhrOrFetchLoad(context, config, callbacks) {
@@ -183,6 +197,72 @@ const VideoPlayer = {
         };
     },
 
+    _tuneHlsForSmoothSegments(baseConfig = {}) {
+        const tuned = this._createOwnerSafeHlsConfig({
+            enableWorker: true,
+            lowLatencyMode: false,
+            startLevel: -1,
+            abrEwmaDefaultEstimate: 1200000,
+            abrBandWidthFactor: 0.85,
+            abrBandWidthUpFactor: 0.7,
+            fragLoadingTimeOut: 10000,
+            fragLoadingMaxRetry: 3,
+            fragLoadingRetryDelay: 400,
+            manifestLoadingTimeOut: 8000,
+            manifestLoadingMaxRetry: 2,
+            capLevelToPlayerSize: true,
+            ...baseConfig
+        });
+
+        const BaseLoader = tuned.fLoader;
+        const self = this;
+        class CachedPoliteLoader extends BaseLoader {
+            load(context, config, callbacks) {
+                const url = context && context.url;
+                const cached = url ? self._getCachedSegment(url) : null;
+                if (cached && cached.data && !context.rangeEnd) {
+                    const stats = context.stats || (context.stats = {});
+                    const now = performance.now();
+                    stats.loading = { start: now, first: now, end: now };
+                    callbacks.onSuccess({ url, data: cached.data }, stats, context, { fromCache: true });
+                    return;
+                }
+                super.load(context, config, callbacks);
+            }
+        }
+
+        tuned.fLoader = CachedPoliteLoader;
+        return tuned;
+    },
+
+    _recoverBufferingGap(videoEl, loaderId) {
+        if (!videoEl || document.hidden) return;
+        const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+        const nowSec = typeof videoEl.currentTime === 'number' && !Number.isNaN(videoEl.currentTime)
+            ? videoEl.currentTime
+            : 0;
+
+        try {
+            if (hlsInst && typeof hlsInst.startLoad === 'function') {
+                hlsInst.startLoad(nowSec);
+            }
+            if (videoEl.buffered && videoEl.buffered.length > 0) {
+                for (let i = 0; i < videoEl.buffered.length - 1; i += 1) {
+                    const gapStart = videoEl.buffered.end(i);
+                    const nextStart = videoEl.buffered.start(i + 1);
+                    if (nowSec >= gapStart - 0.15 && nowSec < nextStart && nextStart - gapStart < 1.5) {
+                        videoEl.currentTime = nextStart + 0.05;
+                        break;
+                    }
+                }
+            }
+        } catch {}
+
+        if (videoEl.readyState >= 2 && loaderId) {
+            this.MobileSection._hideLoaderEl(loaderId);
+        }
+    },
+
     destroy(containerId) {
         this._abortActiveRequests();
         const videoEl = containerId ? document.getElementById(`playerVideo_${containerId}`) : null;
@@ -302,7 +382,10 @@ const VideoPlayer = {
                         hide();
                     }
                 });
-                videoEl.addEventListener('waiting', showOnBuffering);
+                videoEl.addEventListener('waiting', () => {
+                    showOnBuffering();
+                    VideoPlayer._recoverBufferingGap(videoEl, loaderId);
+                });
                 videoEl.addEventListener('seeking', () => {
                     if (!document.hidden && videoEl.readyState < 2) {
                         this._showLoaderEl(loaderId);
@@ -490,7 +573,7 @@ const VideoPlayer = {
                 try { resolvedSegUrl = new URL(rawSegUrl, rawInput).href; } catch {}
 
                 if (!this._isSafeUrl(resolvedSegUrl)) continue;
-                if (player._segmentCache.has(resolvedSegUrl) || videoEl._prefetchInFlight.has(resolvedSegUrl)) continue;
+                if (player._getCachedSegment(resolvedSegUrl) || videoEl._prefetchInFlight.has(resolvedSegUrl)) continue;
 
                 videoEl._prefetchInFlight.add(resolvedSegUrl);
                 prefetchedCount += 1;
@@ -583,8 +666,8 @@ const VideoPlayer = {
                     videoEl.load();
                 } catch {}
 
-                const ownerSafeConfig = VideoPlayer._createOwnerSafeHlsConfig(config);
-                const hls = new window.Hls(ownerSafeConfig);
+                const tunedConfig = VideoPlayer._tuneHlsForSmoothSegments(config);
+                const hls = new window.Hls(tunedConfig);
                 let networkRecoveries = 0;
                 let mediaRecoveries = 0;
 
@@ -974,6 +1057,6 @@ const VideoPlayer = {
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
         this._applyWebSmoothPlayback(videoEl, rawInput, loaderId);
         this.MobileSection._warmVideoSegmentCache(this, videoEl, rawInput);
-        this.MobileSection._bindEarlySegmentPrefetch(this, videoEl, rawInput, 60);
+        this._bindEarlySegmentPrefetch(this, videoEl, rawInput, 60);
     }
 };
