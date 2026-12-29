@@ -8,6 +8,7 @@ const VideoPlayer = {
     _activeControllers: new Set(),
     _allowedOrigins: null, // Optional Set or Array of allowed hostnames; null allows same-origin + configured streams
     _segmentTtlMs: 45000,
+    _preSegmentWarmCount: 3,
 
     _abortActiveRequests() {
         this._activeControllers.forEach((ctrl) => {
@@ -69,6 +70,79 @@ const VideoPlayer = {
             return null;
         }
         return entry;
+    },
+
+    _preloadLeadingSegments(player, hlsInst, rawInput, count = 3) {
+        if (!player || !hlsInst || !rawInput || !rawInput.includes('.m3u8')) return;
+        if (document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+        if (!player._canRequestOwnerUrl(rawInput, { allowCrossOriginPrefetch: false })) return;
+
+        const levels = Array.isArray(hlsInst.levels) ? hlsInst.levels : [];
+        if (levels.length === 0) return;
+
+        const levelIndex = (typeof hlsInst.currentLevel === 'number' && hlsInst.currentLevel >= 0)
+            ? hlsInst.currentLevel
+            : (typeof hlsInst.nextLevel === 'number' && hlsInst.nextLevel >= 0)
+                ? hlsInst.nextLevel
+                : 0;
+
+        const details = levels[levelIndex] && levels[levelIndex].details;
+        const fragments = details && Array.isArray(details.fragments) ? details.fragments : null;
+        if (!fragments || fragments.length === 0) return;
+
+        if (!hlsInst._preSegInFlight) {
+            hlsInst._preSegInFlight = new Set();
+        }
+
+        const maxCount = Math.max(1, Math.min(count, fragments.length));
+        let queued = 0;
+
+        for (let i = 0; i < fragments.length && queued < maxCount; i += 1) {
+            const frag = fragments[i];
+            const rawSegUrl = frag && (frag.url || frag.relurl);
+            if (!rawSegUrl) continue;
+
+            let resolvedSegUrl = rawSegUrl;
+            try { resolvedSegUrl = new URL(rawSegUrl, rawInput).href; } catch {}
+
+            if (!player.MobileSection._isSafeUrl(resolvedSegUrl)) continue;
+            if (player._getCachedSegment(resolvedSegUrl) || hlsInst._preSegInFlight.has(resolvedSegUrl)) continue;
+
+            hlsInst._preSegInFlight.add(resolvedSegUrl);
+            queued += 1;
+
+            player._xhrOrFetchLoad(
+                { url: resolvedSegUrl, responseType: 'arraybuffer' },
+                { loadTimeout: 10000 },
+                {
+                    onSuccess: (res) => {
+                        if (res && res.data) {
+                            player.MobileSection._storeSegmentInCache(player, resolvedSegUrl, res.data, 'application/octet-stream');
+                        }
+                        hlsInst._preSegInFlight.delete(resolvedSegUrl);
+                    },
+                    onError: () => hlsInst._preSegInFlight.delete(resolvedSegUrl),
+                    onTimeout: () => hlsInst._preSegInFlight.delete(resolvedSegUrl)
+                }
+            );
+        }
+    },
+
+    _bindPreSegmentWarmup(player, videoEl, rawInput, count = 3) {
+        if (!player || !videoEl || !rawInput || !rawInput.includes('.m3u8')) return;
+        const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
+        const HlsClass = window.Hls;
+        if (!hlsInst || !HlsClass || !HlsClass.Events || hlsInst._preSegBound) return;
+        hlsInst._preSegBound = true;
+
+        const trigger = () => {
+            this._preloadLeadingSegments(player, hlsInst, rawInput, count);
+        };
+
+        hlsInst.on(HlsClass.Events.MANIFEST_PARSED, trigger);
+        if (HlsClass.Events.LEVEL_LOADED) {
+            hlsInst.on(HlsClass.Events.LEVEL_LOADED, trigger);
+        }
     },
 
     _xhrOrFetchLoad(context, config, callbacks) {
@@ -697,6 +771,7 @@ const VideoPlayer = {
                 hls.attachMedia(videoEl);
                 videoEl._hlsInstance = hls;
                 videoEl._mobileHlsInstance = hls;
+                VideoPlayer._bindPreSegmentWarmup(VideoPlayer, videoEl, rawInput, VideoPlayer._preSegmentWarmCount);
                 return hls;
             }
             return null;
@@ -1057,6 +1132,6 @@ const VideoPlayer = {
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
         this._applyWebSmoothPlayback(videoEl, rawInput, loaderId);
         this.MobileSection._warmVideoSegmentCache(this, videoEl, rawInput);
-        this._bindEarlySegmentPrefetch(this, videoEl, rawInput, 60);
+        this.MobileSection._bindEarlySegmentPrefetch(this, videoEl, rawInput, 60);
     }
 };
