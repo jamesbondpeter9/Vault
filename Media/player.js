@@ -4,6 +4,195 @@ const VideoPlayer = {
     _activeByUrl: new Map(),
     _mobileInitCache: new Map(),
     _segmentCache: new Map(),
+    _originState: new Map(),
+    _activeControllers: new Set(),
+    _allowedOrigins: null, // Optional Set or Array of allowed hostnames; null allows same-origin + configured streams
+
+    _abortActiveRequests() {
+        this._activeControllers.forEach((ctrl) => {
+            try { ctrl.abort(); } catch {}
+        });
+        this._activeControllers.clear();
+    },
+
+    _canRequestOwnerUrl(url, { allowCrossOriginPrefetch = false } = {}) {
+        if (!this._isSafeUrl(url)) return false;
+        try {
+            const parsed = new URL(url, window.location.origin);
+            const isSameOrigin = parsed.origin === window.location.origin;
+            if (Array.isArray(this._allowedOrigins) || this._allowedOrigins instanceof Set) {
+                const list = this._allowedOrigins instanceof Set ? this._allowedOrigins : new Set(this._allowedOrigins);
+                if (!isSameOrigin && !list.has(parsed.hostname)) return false;
+            }
+            if (!isSameOrigin && !allowCrossOriginPrefetch) return false;
+            return true;
+        } catch {
+            return false;
+        }
+    },
+
+    async _acquireOriginSlot(url, minGapMs = 350, maxConcurrent = 2) {
+        let origin = 'local';
+        try { origin = new URL(url, window.location.origin).origin; } catch {}
+
+        const state = this._originState.get(origin) || { active: 0, lastAt: 0, queue: [] };
+        this._originState.set(origin, state);
+
+        if (state.active >= maxConcurrent) {
+            await new Promise((resolve) => state.queue.push(resolve));
+        }
+
+        const waitMs = Math.max(0, state.lastAt + minGapMs - Date.now());
+        if (waitMs > 0) {
+            await new Promise((resolve) => window.setTimeout(resolve, waitMs));
+        }
+
+        state.active += 1;
+        state.lastAt = Date.now();
+
+        return () => {
+            state.active = Math.max(0, state.active - 1);
+            const next = state.queue.shift();
+            if (next) next();
+        };
+    },
+
+    _xhrOrFetchLoad(context, config, callbacks) {
+        const url = context && context.url;
+        if (!this._canRequestOwnerUrl(url, { allowCrossOriginPrefetch: true })) {
+            callbacks.onError && callbacks.onError({ code: 403, text: 'Blocked by owner-protection policy' }, context);
+            return;
+        }
+
+        const useXhr = Boolean(context && context.responseType === 'arraybuffer' && typeof XMLHttpRequest !== 'undefined');
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        if (controller) this._activeControllers.add(controller);
+
+        let released = false;
+        const releaseSlotHolder = { release: () => {} };
+        const releaseOnce = () => {
+            if (released) return;
+            released = true;
+            releaseSlotHolder.release();
+            if (controller) this._activeControllers.delete(controller);
+        };
+
+        this._acquireOriginSlot(url, 350, 2).then((release) => {
+            releaseSlotHolder.release = release;
+            if (document.hidden) {
+                releaseOnce();
+                callbacks.onTimeout && callbacks.onTimeout({ code: 0, text: 'Paused while hidden' }, context);
+                return;
+            }
+
+            const stats = context.stats || (context.stats = {});
+            stats.loading = { start: performance.now(), first: 0, end: 0 };
+
+            if (useXhr) {
+                const xhr = new XMLHttpRequest();
+                xhr.open('GET', url, true);
+                xhr.responseType = 'arraybuffer';
+                xhr.referrerPolicy = 'no-referrer';
+                xhr.timeout = (config && config.loadTimeout) || 12000;
+                if (context.rangeEnd) {
+                    xhr.setRequestHeader('Range', `bytes=${context.rangeStart || 0}-${context.rangeEnd - 1}`);
+                }
+                xhr.onreadystatechange = () => {
+                    if (xhr.readyState === 2 && !stats.loading.first) stats.loading.first = performance.now();
+                };
+                xhr.onload = () => {
+                    stats.loading.end = performance.now();
+                    releaseOnce();
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        callbacks.onSuccess({ url: xhr.responseURL || url, data: xhr.response }, stats, context, xhr);
+                    } else {
+                        callbacks.onError({ code: xhr.status, text: xhr.statusText }, context, xhr);
+                    }
+                };
+                xhr.onerror = xhr.ontimeout = () => {
+                    stats.loading.end = performance.now();
+                    releaseOnce();
+                    callbacks.onError({ code: xhr.status || 0, text: 'XHR stream load failed' }, context, xhr);
+                };
+                xhr.send();
+                return;
+            }
+
+            const headers = {};
+            if (context.rangeEnd) {
+                headers.Range = `bytes=${context.rangeStart || 0}-${context.rangeEnd - 1}`;
+            }
+
+            fetch(url, {
+                method: 'GET',
+                headers,
+                mode: 'cors',
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+                signal: controller ? controller.signal : undefined
+            }).then(async (res) => {
+                if (!stats.loading.first) stats.loading.first = performance.now();
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = context.responseType === 'arraybuffer' ? await res.arrayBuffer() : await res.text();
+                stats.loading.end = performance.now();
+                releaseOnce();
+                callbacks.onSuccess({ url: res.url || url, data }, stats, context, res);
+            }).catch((err) => {
+                stats.loading.end = performance.now();
+                releaseOnce();
+                callbacks.onError({ code: 0, text: err && err.message ? err.message : 'Fetch stream load failed' }, context, err);
+            });
+        });
+    },
+
+    _createOwnerSafeHlsConfig(baseConfig = {}) {
+        const self = this;
+        class PoliteLoader {
+            constructor(config) {
+                this.config = config || {};
+                this.context = null;
+                this.callbacks = null;
+                this.aborted = false;
+            }
+            destroy() { this.aborted = true; }
+            abort() { this.aborted = true; }
+            load(context, config, callbacks) {
+                this.context = context;
+                this.callbacks = callbacks;
+                self._xhrOrFetchLoad(context, config || this.config, {
+                    onSuccess: (response, stats, ctx, net) => {
+                        if (!this.aborted) callbacks.onSuccess(response, stats, ctx, net);
+                    },
+                    onError: (error, ctx, net) => {
+                        if (!this.aborted) callbacks.onError(error, ctx, net);
+                    },
+                    onTimeout: (stats, ctx) => {
+                        if (!this.aborted && callbacks.onTimeout) callbacks.onTimeout(stats, ctx);
+                    }
+                });
+            }
+        }
+
+        return {
+            ...baseConfig,
+            xhrSetup(xhr) {
+                try { xhr.withCredentials = false; } catch {}
+            },
+            fLoader: PoliteLoader,
+            pLoader: PoliteLoader
+        };
+    },
+
+    destroy(containerId) {
+        this._abortActiveRequests();
+        const videoEl = containerId ? document.getElementById(`playerVideo_${containerId}`) : null;
+        if (videoEl && (videoEl._hlsInstance || videoEl._mobileHlsInstance)) {
+            try { (videoEl._hlsInstance || videoEl._mobileHlsInstance).destroy(); } catch {}
+        }
+        if (containerId) {
+            this._lastInitByContainer.delete(containerId);
+        }
+    },
 
     MobileSection: {
         _isSafeUrl(url) {
@@ -18,10 +207,17 @@ const VideoPlayer = {
             }
         },
 
+        _extractIframeSrc(rawInput) {
+            if (rawInput.toLowerCase().includes('<iframe') && rawInput.includes('src=')) {
+                const m = rawInput.match(/src=["']([^"']+)["']/i);
+                if (m && m[1]) return m[1].trim();
+            }
+            return rawInput;
+        },
+
         _resolveUrl(player, stream) {
             if (!stream) return '';
 
-            // Support multiple URLs: stream.urls can be an array of strings or { id/key, url } items
             const candidates = [];
             if (Array.isArray(stream.urls) && stream.urls.length > 0) {
                 for (const entry of stream.urls) {
@@ -50,16 +246,8 @@ const VideoPlayer = {
                 ...candidates.filter((_, idx) => idx !== pickedIndex)
             ].filter(Boolean);
 
-            // Store stream entries internally rather than echoing raw URLs back to callers
             const token = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-            const safeList = ordered.filter((u) => {
-                let clean = String(u).trim();
-                if (clean.toLowerCase().includes('<iframe') && clean.includes('src=')) {
-                    const m = clean.match(/src=["']([^"']+)["']/i);
-                    if (m && m[1]) clean = m[1].trim();
-                }
-                return this._isSafeUrl(clean);
-            });
+            const safeList = ordered.filter((u) => this._isSafeUrl(this._extractIframeSrc(String(u).trim())));
 
             player._streams.set(token, safeList);
             return safeList[0] || '';
@@ -126,21 +314,12 @@ const VideoPlayer = {
                 videoEl.addEventListener('error', hide);
             }
 
-            // Watchdog so the spinner never stays stuck if an event is skipped or delayed
             if (container._loaderWatchdogTimer) {
                 window.clearTimeout(container._loaderWatchdogTimer);
             }
             container._loaderWatchdogTimer = window.setTimeout(() => {
                 if (!container.isConnected) return;
-                if (videoEl) {
-                    if (videoEl.readyState >= 2 || !videoEl.paused || videoEl.error) {
-                        hide();
-                    } else {
-                        hide();
-                    }
-                } else {
-                    hide();
-                }
+                hide();
             }, 3500);
         },
 
@@ -169,7 +348,7 @@ const VideoPlayer = {
                     : 0;
 
                 if (player && rawInput && rawInput.includes('.m3u8')) {
-                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 120);
+                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 60);
                 }
 
                 const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
@@ -197,11 +376,7 @@ const VideoPlayer = {
                             const end = videoEl.buffered.end(i);
                             if (end >= nowSec && end - nowSec <= 0.75) {
                                 if (player && rawInput && rawInput.includes('.m3u8')) {
-                                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 120);
-                                }
-                                const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
-                                if (hlsInst && typeof hlsInst.startLoad === 'function') {
-                                    try { hlsInst.startLoad(nowSec); } catch {}
+                                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 60);
                                 }
                             }
                         }
@@ -272,10 +447,10 @@ const VideoPlayer = {
             });
         },
 
-        _prefetchUpcomingSegments(player, videoEl, rawInput, lookaheadSec = 120) {
+        _prefetchUpcomingSegments(player, videoEl, rawInput, lookaheadSec = 60) {
             if (!player || !videoEl || !rawInput || !rawInput.includes('.m3u8')) return;
             if (document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
-            if (typeof fetch !== 'function') return;
+            if (!player._canRequestOwnerUrl(rawInput, { allowCrossOriginPrefetch: false })) return;
 
             const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
             if (!hlsInst || !Array.isArray(hlsInst.levels) || hlsInst.levels.length === 0) return;
@@ -295,32 +470,24 @@ const VideoPlayer = {
                     ? hlsInst.nextLevel
                     : 0;
 
-            const level = hlsInst.levels[levelIndex];
-            const details = level && level.details;
+            const details = hlsInst.levels[levelIndex] && hlsInst.levels[levelIndex].details;
             const fragments = details && Array.isArray(details.fragments) ? details.fragments : null;
             if (!fragments || fragments.length === 0) return;
 
             let prefetchedCount = 0;
-            const maxConcurrentPrefetch = 3;
-
-            for (let i = 0; i < fragments.length; i += 1) {
-                if (prefetchedCount >= maxConcurrentPrefetch) break;
+            for (let i = 0; i < fragments.length && prefetchedCount < 2; i += 1) {
                 const frag = fragments[i];
                 if (!frag) continue;
 
                 const fragStart = typeof frag.start === 'number' ? frag.start : 0;
-                const fragDuration = typeof frag.duration === 'number' ? frag.duration : 4;
-                const fragEnd = fragStart + fragDuration;
-
+                const fragEnd = fragStart + (typeof frag.duration === 'number' ? frag.duration : 4);
                 if (fragEnd < nowSec || fragStart > maxEndSec) continue;
 
                 const rawSegUrl = frag.url || frag.relurl;
                 if (!rawSegUrl) continue;
 
                 let resolvedSegUrl = rawSegUrl;
-                try {
-                    resolvedSegUrl = new URL(rawSegUrl, rawInput).href;
-                } catch {}
+                try { resolvedSegUrl = new URL(rawSegUrl, rawInput).href; } catch {}
 
                 if (!this._isSafeUrl(resolvedSegUrl)) continue;
                 if (player._segmentCache.has(resolvedSegUrl) || videoEl._prefetchInFlight.has(resolvedSegUrl)) continue;
@@ -328,28 +495,24 @@ const VideoPlayer = {
                 videoEl._prefetchInFlight.add(resolvedSegUrl);
                 prefetchedCount += 1;
 
-                fetch(resolvedSegUrl, { mode: 'cors', credentials: 'same-origin' })
-                    .then((res) => {
-                        if (!res.ok) throw new Error('Segment prefetch failed');
-                        return res.arrayBuffer();
-                    })
-                    .then((buf) => {
-                        if (buf && buf.byteLength > 0) {
-                            this._storeSegmentInCache(player, resolvedSegUrl, buf, 'video/mp2t');
-                        }
-                    })
-                    .catch(() => {
-                        // Ignore CORS or network prefetch errors; Hls.js loads segments normally
-                    })
-                    .finally(() => {
-                        if (videoEl._prefetchInFlight) {
+                player._xhrOrFetchLoad(
+                    { url: resolvedSegUrl, responseType: 'arraybuffer' },
+                    { loadTimeout: 10000 },
+                    {
+                        onSuccess: (res) => {
+                            if (res && res.data) {
+                                this._storeSegmentInCache(player, resolvedSegUrl, res.data, 'application/octet-stream');
+                            }
                             videoEl._prefetchInFlight.delete(resolvedSegUrl);
-                        }
-                    });
+                        },
+                        onError: () => videoEl._prefetchInFlight.delete(resolvedSegUrl),
+                        onTimeout: () => videoEl._prefetchInFlight.delete(resolvedSegUrl)
+                    }
+                );
             }
         },
 
-        _bindEarlySegmentPrefetch(player, videoEl, rawInput, lookaheadSec = 120) {
+        _bindEarlySegmentPrefetch(player, videoEl, rawInput, lookaheadSec = 60) {
             if (!player || !videoEl || !rawInput || !rawInput.includes('.m3u8')) return;
             if (videoEl._earlyPrefetchBound) return;
             videoEl._earlyPrefetchBound = true;
@@ -358,7 +521,7 @@ const VideoPlayer = {
             const runCheck = () => {
                 if (document.hidden) return;
                 const ts = Date.now();
-                if (ts - lastPrefetchCheck < 1200) return;
+                if (ts - lastPrefetchCheck < 2000) return;
                 lastPrefetchCheck = ts;
                 this._prefetchUpcomingSegments(player, videoEl, rawInput, lookaheadSec);
             };
@@ -377,95 +540,27 @@ const VideoPlayer = {
             if (videoEl._segmentCacheWarmBound) return;
             videoEl._segmentCacheWarmBound = true;
 
-            const warmDirectFile = () => {
-                if (player._segmentCache.has(rawInput)) {
-                    const cached = player._segmentCache.get(rawInput);
-                    if (cached && cached.blob && !cached.objectUrl && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-                        try {
-                            cached.objectUrl = URL.createObjectURL(cached.blob);
-                        } catch {}
-                    }
-                    if (cached && cached.objectUrl && videoEl.currentSrc !== cached.objectUrl) {
-                        const prevTime = videoEl.currentTime || 0;
-                        const wasPaused = videoEl.paused;
-                        videoEl.src = cached.objectUrl;
-                        videoEl.addEventListener('loadedmetadata', () => {
-                            try {
-                                if (prevTime > 0 && videoEl.duration && prevTime < videoEl.duration) {
-                                    videoEl.currentTime = prevTime;
-                                }
-                                if (!wasPaused) {
-                                    const p = videoEl.play();
-                                    if (p && typeof p.catch === 'function') p.catch(() => {});
-                                }
-                            } catch {}
-                        }, { once: true });
-                    }
-                    return;
-                }
-
-                if (typeof fetch !== 'function') return;
-                fetch(rawInput, { mode: 'cors', credentials: 'same-origin' })
-                    .then((res) => {
-                        if (!res.ok) throw new Error('Network response not ok');
-                        return res.blob();
-                    })
-                    .then((blob) => {
-                        if (!blob || blob.size === 0) return;
-                        let objectUrl = null;
-                        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-                            try { objectUrl = URL.createObjectURL(blob); } catch {}
-                        }
-                        this._storeSegmentInCache(player, rawInput, blob, blob.type || '');
-                        const entry = player._segmentCache.get(rawInput);
-                        if (entry) {
-                            entry.blob = blob;
-                            entry.objectUrl = objectUrl;
-                        }
-                    })
-                    .catch(() => {
-                        // Ignore CORS or offline fetch failures; browser media cache still handles playback
-                    });
-            };
-
-            const warmHlsSegments = (hlsInst) => {
-                if (!hlsInst || typeof fetch !== 'function' || hlsInst._segmentCacheBound) return;
-                hlsInst._segmentCacheBound = true;
-
-                const HlsClass = window.Hls;
-                if (!HlsClass || !HlsClass.Events) return;
-
-                hlsInst.on(HlsClass.Events.MANIFEST_PARSED, () => {
-                    this._storeSegmentInCache(player, `manifest::${rawInput}`, { url: rawInput }, 'application/vnd.apple.mpegurl');
-                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 120);
-                });
-
-                hlsInst.on(HlsClass.Events.FRAG_LOADED, (_ev, data) => {
-                    const frag = data && data.frag;
-                    const segUrl = frag && (frag.url || frag.relurl);
-                    if (!segUrl) return;
-                    let resolvedSegUrl = segUrl;
-                    try {
-                        resolvedSegUrl = new URL(segUrl, rawInput).href;
-                    } catch {}
-                    if (!this._isSafeUrl(resolvedSegUrl)) return;
-
-                    if (!player._segmentCache.has(resolvedSegUrl)) {
-                        const payload = frag.data ? frag.data : { url: resolvedSegUrl, sn: frag.sn, level: frag.level };
-                        this._storeSegmentInCache(player, resolvedSegUrl, payload, 'video/mp2t');
-                    }
-                    this._prefetchUpcomingSegments(player, videoEl, rawInput, 120);
-                });
-            };
-
             if (rawInput.includes('.m3u8')) {
                 const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
-                if (hlsInst) {
-                    warmHlsSegments(hlsInst);
+                const HlsClass = window.Hls;
+                if (hlsInst && HlsClass && HlsClass.Events && !hlsInst._segmentCacheBound) {
+                    hlsInst._segmentCacheBound = true;
+                    hlsInst.on(HlsClass.Events.MANIFEST_PARSED, () => {
+                        this._storeSegmentInCache(player, `manifest::${rawInput}`, { url: rawInput }, 'application/vnd.apple.mpegurl');
+                        this._prefetchUpcomingSegments(player, videoEl, rawInput, 60);
+                    });
+                    hlsInst.on(HlsClass.Events.FRAG_LOADED, (_ev, data) => {
+                        const frag = data && data.frag;
+                        const segUrl = frag && (frag.url || frag.relurl);
+                        if (!segUrl) return;
+                        let resolvedSegUrl = segUrl;
+                        try { resolvedSegUrl = new URL(segUrl, rawInput).href; } catch {}
+                        if (this._isSafeUrl(resolvedSegUrl) && !player._segmentCache.has(resolvedSegUrl)) {
+                            const payload = frag.data ? frag.data : { url: resolvedSegUrl, sn: frag.sn, level: frag.level };
+                            this._storeSegmentInCache(player, resolvedSegUrl, payload, 'application/octet-stream');
+                        }
+                    });
                 }
-            } else if (rawInput.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i)) {
-                videoEl.addEventListener('canplay', warmDirectFile, { once: true });
-                warmDirectFile();
             }
         },
 
@@ -483,13 +578,13 @@ const VideoPlayer = {
                     videoEl._mobileHlsInstance = null;
                 }
 
-                // Clear direct src so Hls.js manages source loading cleanly
                 try {
                     videoEl.removeAttribute('src');
                     videoEl.load();
                 } catch {}
 
-                const hls = new window.Hls(config);
+                const ownerSafeConfig = VideoPlayer._createOwnerSafeHlsConfig(config);
+                const hls = new window.Hls(ownerSafeConfig);
                 let networkRecoveries = 0;
                 let mediaRecoveries = 0;
 
@@ -532,16 +627,11 @@ const VideoPlayer = {
             const cached = player._mobileInitCache.get(cacheKey);
             const existingMedia = container.querySelector('video, iframe');
 
-            // Deduplicate & pace repeated mobile init() calls while reusing already-loaded media
             if (cached && existingMedia && (now - cached.timestamp) < 2500) {
-                if (videoEl && videoEl.readyState >= 2) {
-                    this._hideLoaderEl(loaderId);
-                }
+                if (videoEl && videoEl.readyState >= 2) this._hideLoaderEl(loaderId);
                 if (videoEl && videoEl.paused && videoEl.readyState >= 2) {
                     const playPromise = videoEl.play();
-                    if (playPromise && typeof playPromise.catch === 'function') {
-                        playPromise.catch(() => {});
-                    }
+                    if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
                 }
                 return true;
             }
@@ -552,7 +642,6 @@ const VideoPlayer = {
                 retries: cached ? cached.retries : 0
             });
 
-            // Staggered retry on mobile media error without any fetch/HEAD probe requests to the host
             if (videoEl && !videoEl._mobilePoliteErrorBound) {
                 videoEl._mobilePoliteErrorBound = true;
                 videoEl.addEventListener('error', () => {
@@ -570,11 +659,7 @@ const VideoPlayer = {
                             if (videoEl.isConnected && rawInput) {
                                 const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
                                 if (hlsInst && rawInput.includes('.m3u8')) {
-                                    try {
-                                        hlsInst.startLoad();
-                                    } catch {
-                                        videoEl.load();
-                                    }
+                                    try { hlsInst.startLoad(); } catch { videoEl.load(); }
                                 } else {
                                     videoEl.load();
                                 }
@@ -591,10 +676,7 @@ const VideoPlayer = {
 
         _applyMobileSecurity(container, rawInput) {
             if (!this._isSafeUrl(rawInput)) return false;
-
-            // Enforce consistent web-browser security rules on mobile (HTTPS/HTTP only, no referrer leak on iframes)
-            const iframes = container.querySelectorAll('iframe');
-            iframes.forEach((frame) => {
+            container.querySelectorAll('iframe').forEach((frame) => {
                 frame.setAttribute('referrerpolicy', 'no-referrer');
             });
             return true;
@@ -607,11 +689,11 @@ const VideoPlayer = {
             videoEl.setAttribute('webkit-playsinline', '');
             videoEl.setAttribute('preload', 'auto');
 
-            // Pause background buffering & playback when hidden; resume loading/play when returning
             const onVisibilityChange = () => {
                 const loader = document.getElementById(loaderId);
                 const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
                 if (document.hidden) {
+                    VideoPlayer._abortActiveRequests();
                     if (!videoEl.paused) {
                         videoEl.dataset.wasPlayingOnMobile = 'true';
                         videoEl.pause();
@@ -630,9 +712,7 @@ const VideoPlayer = {
                         if (loader && videoEl.readyState < 3) loader.style.display = 'flex';
                         const playPromise = videoEl.play();
                         if (playPromise && typeof playPromise.catch === 'function') {
-                            playPromise.catch(() => {
-                                if (loader) loader.style.display = 'none';
-                            });
+                            playPromise.catch(() => { if (loader) loader.style.display = 'none'; });
                         }
                     } else if (videoEl.readyState >= 2 && loader) {
                         loader.style.display = 'none';
@@ -660,38 +740,26 @@ const VideoPlayer = {
             videoEl._mobileSmoothEnhanced = true;
 
             const showLoader = () => {
-                if (document.hidden) return;
-                if (videoEl.readyState >= 3 && !videoEl.seeking) return;
+                if (document.hidden || (videoEl.readyState >= 3 && !videoEl.seeking)) return;
                 const loader = document.getElementById(loaderId);
                 if (loader) loader.style.display = 'flex';
             };
-
             const hideLoader = () => {
                 const loader = document.getElementById(loaderId);
                 if (loader) loader.style.display = 'none';
             };
 
-            const tryResumeIfReady = () => {
-                if (!document.hidden && videoEl.paused && videoEl.readyState >= 3) {
-                    const p = videoEl.play();
-                    if (p && typeof p.catch === 'function') {
-                        p.catch(() => {});
-                    }
-                }
-            };
-
             videoEl.addEventListener('loadstart', showLoader);
             videoEl.addEventListener('seeking', showLoader);
-            videoEl.addEventListener('seeked', () => {
-                if (videoEl.readyState >= 2) hideLoader();
-            });
+            videoEl.addEventListener('seeked', () => { if (videoEl.readyState >= 2) hideLoader(); });
             videoEl.addEventListener('canplaythrough', () => {
                 hideLoader();
-                tryResumeIfReady();
+                if (!document.hidden && videoEl.paused && videoEl.readyState >= 3) {
+                    const p = videoEl.play();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                }
             });
             videoEl.addEventListener('playing', hideLoader);
-
-            // Smooth stall nudge for mobile connections when buffered range is already ahead
             videoEl.addEventListener('stalled', () => {
                 if (document.hidden) return;
                 try {
@@ -710,77 +778,52 @@ const VideoPlayer = {
             const container = document.getElementById(containerId);
             if (!container) return;
 
-            const resolvedCandidate = this._resolveUrl(player, stream || {});
-            let rawInput = (resolvedCandidate || '').trim();
-
-            // Robustly parse and extract src if a full iframe embed code snippet was pasted
-            if (rawInput.toLowerCase().includes('<iframe') && rawInput.includes('src=')) {
-                const srcMatch = rawInput.match(/src=["']([^"']+)["']/i);
-                if (srcMatch && srcMatch[1]) {
-                    rawInput = srcMatch[1].trim();
-                }
-            }
+            const rawInput = this._extractIframeSrc((this._resolveUrl(player, stream || {}) || '').trim());
+            const errorHtml = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-family: sans-serif;">Invalid or blocked stream URL</div>`;
 
             if (!this._isSafeUrl(rawInput)) {
-                container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-family: sans-serif;">Invalid or blocked stream URL</div>`;
+                container.innerHTML = errorHtml;
                 return;
             }
 
             const loaderId = `playerLoader_${containerId}`;
             const videoId = `playerVideo_${containerId}`;
-
-            // Reuse already-mounted media on mobile when called repeatedly within the polite cooldown window
             const existingVideo = document.getElementById(videoId);
-            if (this._applyMobileTrafficPoliteness(player, containerId, container, rawInput, existingVideo, loaderId)) {
-                return;
-            }
 
-            // Prevent rapid repeated re-initialization with the same URL on the same container
+            if (this._applyMobileTrafficPoliteness(player, containerId, container, rawInput, existingVideo, loaderId)) return;
+
             const now = Date.now();
             const prevInit = player._lastInitByContainer.get(containerId);
-            if (prevInit && prevInit.url === rawInput && (now - prevInit.timestamp) < 2500 && container.querySelector('video, iframe')) {
-                return;
-            }
+            if (prevInit && prevInit.url === rawInput && (now - prevInit.timestamp) < 2500 && container.querySelector('video, iframe')) return;
             player._lastInitByContainer.set(containerId, { url: rawInput, timestamp: now });
+            player._activeByUrl.set(rawInput, (player._activeByUrl.get(rawInput) || 0) + 1);
 
-            // Track active usage count per URL gently without sending extra network requests
-            const currentCount = player._activeByUrl.get(rawInput) || 0;
-            player._activeByUrl.set(rawInput, currentCount + 1);
-
+            const ytMatch = rawInput.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/);
+            const escapedSrc = rawInput.replace(/"/g, '&quot;');
             let embedHtml = `
                 <div id="${loaderId}" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.9); z-index: 10; transition: opacity 0.4s ease; transform: translateZ(0);">
                     <div style="width: 45px; height: 45px; border: 3px solid rgba(255,255,255,0.15); border-top-color: #fff; border-radius: 50%; animation: playerSpin 0.8s infinite linear;"></div>
                 </div>
                 <style>@keyframes playerSpin { to { transform: rotate(360deg); } }</style>`;
 
-            const ytMatch = rawInput.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/);
-            const escapedSrc = rawInput.replace(/"/g, '&quot;');
-
             if (ytMatch && ytMatch[1]) {
-                embedHtml += `<iframe src="https://www.youtube-nocookie.com/embed/${ytMatch[1]}?autoplay=1&playsinline=1" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
+                embedHtml += `<iframe src="https://www.youtube-nocookie.com/embed/${ytMatch[1]}?autoplay=1&playsinline=1" referrerpolicy="no-referrer" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
             } else if (rawInput.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || rawInput.includes('.m3u8')) {
-                // Robust direct video stream & HLS player with full mobile support & hardware acceleration
                 embedHtml += `<video id="${videoId}" src="${escapedSrc}" preload="auto" controls autoplay playsinline webkit-playsinline muted style="width:100%;height:100%;border-radius:20px;object-fit:contain;touch-action:manipulation;transform:translateZ(0);will-change:transform;" onloadeddata="document.getElementById('${loaderId}').style.display='none';" oncanplay="document.getElementById('${loaderId}').style.display='none';" onplaying="document.getElementById('${loaderId}').style.display='none';" onwaiting="document.getElementById('${loaderId}').style.display='flex';" onstalled="document.getElementById('${loaderId}').style.display='flex';"></video>`;
             } else {
-                embedHtml += `<iframe src="${escapedSrc}" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
+                embedHtml += `<iframe src="${escapedSrc}" referrerpolicy="no-referrer" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
             }
 
             container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; -webkit-overflow-scrolling: touch; transform: translateZ(0);">${embedHtml}</div>`;
 
             if (!this._applyMobileSecurity(container, rawInput)) {
-                container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-family: sans-serif;">Invalid or blocked stream URL</div>`;
+                container.innerHTML = errorHtml;
                 return;
             }
 
-            // Attach hls.js if available for .m3u8 streams in non-native HLS browsers
             const videoEl = document.getElementById(videoId);
             if (videoEl && rawInput.includes('.m3u8')) {
-                this._attachHlsEngine(videoEl, rawInput, {
-                    enableWorker: true,
-                    lowLatencyMode: false,
-                    maxBufferLength: 30,
-                    maxMaxBufferLength: 60
-                });
+                this._attachHlsEngine(videoEl, rawInput, { enableWorker: true, lowLatencyMode: false, maxBufferLength: 30, maxMaxBufferLength: 60 });
             }
 
             this._bindLoaderLifecycle(container, videoEl, loaderId);
@@ -790,19 +833,15 @@ const VideoPlayer = {
             this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
             this._enhanceMobileSmoothPlayback(videoEl, rawInput, loaderId);
             this._warmVideoSegmentCache(player, videoEl, rawInput);
-            this._bindEarlySegmentPrefetch(player, videoEl, rawInput, 120);
+            this._bindEarlySegmentPrefetch(player, videoEl, rawInput, 60);
         }
     },
 
     _isMobileBrowser() {
         try {
-            if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') {
-                return navigator.userAgentData.mobile;
-            }
+            if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') return navigator.userAgentData.mobile;
             const ua = navigator.userAgent || '';
-            const isMobileUA = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
-            const hasCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-            return Boolean(isMobileUA || hasCoarsePointer);
+            return Boolean(/Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
         } catch {
             return false;
         }
@@ -814,8 +853,8 @@ const VideoPlayer = {
     },
 
     _applyMobileSecurity(container, rawInput) {
-        if (!this._isMobileBrowser()) return true;
-        return this.MobileSection._applyMobileSecurity(container, rawInput);
+        container.querySelectorAll('iframe').forEach((frame) => frame.setAttribute('referrerpolicy', 'no-referrer'));
+        return this._isSafeUrl(rawInput);
     },
 
     _applyMobileSmoothPlayback(videoEl, rawInput, loaderId) {
@@ -831,6 +870,7 @@ const VideoPlayer = {
             const loader = document.getElementById(loaderId);
             const hlsInst = videoEl._hlsInstance || videoEl._mobileHlsInstance;
             if (document.hidden) {
+                this._abortActiveRequests();
                 if (!videoEl.paused) {
                     videoEl.dataset.wasPlayingOnWeb = 'true';
                     videoEl.pause();
@@ -840,19 +880,13 @@ const VideoPlayer = {
                 }
             } else {
                 if (hlsInst && typeof hlsInst.startLoad === 'function') {
-                    try {
-                        hlsInst.startLoad(typeof videoEl.currentTime === 'number' ? videoEl.currentTime : -1);
-                    } catch {}
+                    try { hlsInst.startLoad(typeof videoEl.currentTime === 'number' ? videoEl.currentTime : -1); } catch {}
                 }
                 if (videoEl.dataset.wasPlayingOnWeb === 'true') {
                     videoEl.dataset.wasPlayingOnWeb = '';
                     if (loader && videoEl.readyState < 3) loader.style.display = 'flex';
                     const playPromise = videoEl.play();
-                    if (playPromise && typeof playPromise.catch === 'function') {
-                        playPromise.catch(() => {
-                            if (loader) loader.style.display = 'none';
-                        });
-                    }
+                    if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => { if (loader) loader.style.display = 'none'; });
                 } else if (videoEl.readyState >= 2 && loader) {
                     loader.style.display = 'none';
                 }
@@ -866,75 +900,16 @@ const VideoPlayer = {
         videoEl.addEventListener('stalled', () => {
             if (document.hidden) return;
             try {
-                if (videoEl.buffered && videoEl.buffered.length > 0) {
-                    const end = videoEl.buffered.end(videoEl.buffered.length - 1);
-                    if (end > videoEl.currentTime + 0.25 && videoEl.paused) {
-                        const p = videoEl.play();
-                        if (p && typeof p.catch === 'function') p.catch(() => {});
-                    }
+                if (videoEl.buffered && videoEl.buffered.length > 0 && videoEl.buffered.end(videoEl.buffered.length - 1) > videoEl.currentTime + 0.25 && videoEl.paused) {
+                    const p = videoEl.play();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
                 }
             } catch {}
         });
     },
 
-    _isSafeUrl(url) {
-        if (!url || typeof url !== 'string') return false;
-        const trimmed = url.trim();
-        if (/^(javascript|data|vbscript):/i.test(trimmed)) return false;
-        try {
-            const parsed = new URL(trimmed, window.location.origin);
-            return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-        } catch {
-            return false;
-        }
-    },
-
-    _resolveUrl(stream) {
-        if (!stream) return '';
-
-        // Support multiple URLs: stream.urls can be an array of strings or { id/key, url } items
-        const candidates = [];
-        if (Array.isArray(stream.urls) && stream.urls.length > 0) {
-            for (const entry of stream.urls) {
-                if (typeof entry === 'string') {
-                    candidates.push(entry);
-                } else if (entry && typeof entry === 'object') {
-                    if (stream.streamKey && (entry.id === stream.streamKey || entry.key === stream.streamKey)) {
-                        candidates.unshift(entry.url || '');
-                    } else if (entry.url) {
-                        candidates.push(entry.url);
-                    }
-                }
-            }
-        }
-
-        if (stream.url) {
-            candidates.unshift(stream.url);
-        }
-
-        const pickedIndex = typeof stream.urlIndex === 'number' && stream.urlIndex >= 0 && stream.urlIndex < candidates.length
-            ? stream.urlIndex
-            : 0;
-
-        const ordered = [
-            candidates[pickedIndex],
-            ...candidates.filter((_, idx) => idx !== pickedIndex)
-        ].filter(Boolean);
-
-        // Store stream entries internally rather than echoing raw URLs back to callers
-        const token = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        const safeList = ordered.filter((u) => {
-            let clean = String(u).trim();
-            if (clean.toLowerCase().includes('<iframe') && clean.includes('src=')) {
-                const m = clean.match(/src=["']([^"']+)["']/i);
-                if (m && m[1]) clean = m[1].trim();
-            }
-            return this._isSafeUrl(clean);
-        });
-
-        this._streams.set(token, safeList);
-        return safeList[0] || '';
-    },
+    _isSafeUrl: (url) => VideoPlayer.MobileSection._isSafeUrl(url),
+    _resolveUrl: (stream) => VideoPlayer.MobileSection._resolveUrl(VideoPlayer, stream),
 
     init(containerId, stream) {
         if (this._isMobileBrowser()) {
@@ -945,78 +920,51 @@ const VideoPlayer = {
         const container = document.getElementById(containerId);
         if (!container) return;
 
-        const resolvedCandidate = this._resolveUrl(stream || {});
-        let rawInput = (resolvedCandidate || '').trim();
-
-        // Robustly parse and extract src if a full iframe embed code snippet was pasted
-        if (rawInput.toLowerCase().includes('<iframe') && rawInput.includes('src=')) {
-            const srcMatch = rawInput.match(/src=["']([^"']+)["']/i);
-            if (srcMatch && srcMatch[1]) {
-                rawInput = srcMatch[1].trim();
-            }
-        }
+        const rawInput = this.MobileSection._extractIframeSrc((this._resolveUrl(stream || {}) || '').trim());
+        const errorHtml = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-family: sans-serif;">Invalid or blocked stream URL</div>`;
 
         if (!this._isSafeUrl(rawInput)) {
-            container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-family: sans-serif;">Invalid or blocked stream URL</div>`;
+            container.innerHTML = errorHtml;
             return;
         }
 
         const loaderId = `playerLoader_${containerId}`;
         const videoId = `playerVideo_${containerId}`;
-
-        // Reuse already-mounted media on mobile when called repeatedly within the polite cooldown window
         const existingVideo = document.getElementById(videoId);
-        if (this._applyMobileTrafficPoliteness(containerId, container, rawInput, existingVideo, loaderId)) {
-            return;
-        }
+        if (this._applyMobileTrafficPoliteness(containerId, container, rawInput, existingVideo, loaderId)) return;
 
-        // Prevent rapid repeated re-initialization with the same URL on the same container
         const now = Date.now();
         const prevInit = this._lastInitByContainer.get(containerId);
-        const cooldownMs = this._isMobileBrowser() ? 2500 : 1500;
-        if (prevInit && prevInit.url === rawInput && (now - prevInit.timestamp) < cooldownMs && container.querySelector('video, iframe')) {
-            return;
-        }
+        if (prevInit && prevInit.url === rawInput && (now - prevInit.timestamp) < 1500 && container.querySelector('video, iframe')) return;
         this._lastInitByContainer.set(containerId, { url: rawInput, timestamp: now });
+        this._activeByUrl.set(rawInput, (this._activeByUrl.get(rawInput) || 0) + 1);
 
-        // Track active usage count per URL gently without sending extra network requests
-        const currentCount = this._activeByUrl.get(rawInput) || 0;
-        this._activeByUrl.set(rawInput, currentCount + 1);
-
+        const ytMatch = rawInput.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/);
+        const escapedSrc = rawInput.replace(/"/g, '&quot;');
         let embedHtml = `
             <div id="${loaderId}" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.9); z-index: 10; transition: opacity 0.4s ease; transform: translateZ(0);">
                 <div style="width: 45px; height: 45px; border: 3px solid rgba(255,255,255,0.15); border-top-color: #fff; border-radius: 50%; animation: playerSpin 0.8s infinite linear;"></div>
             </div>
             <style>@keyframes playerSpin { to { transform: rotate(360deg); } }</style>`;
 
-        const ytMatch = rawInput.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/);
-        const escapedSrc = rawInput.replace(/"/g, '&quot;');
-
         if (ytMatch && ytMatch[1]) {
-            embedHtml += `<iframe src="https://www.youtube-nocookie.com/embed/${ytMatch[1]}?autoplay=1&playsinline=1" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
+            embedHtml += `<iframe src="https://www.youtube-nocookie.com/embed/${ytMatch[1]}?autoplay=1&playsinline=1" referrerpolicy="no-referrer" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
         } else if (rawInput.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || rawInput.includes('.m3u8')) {
-            // Robust direct video stream & HLS player with full mobile support & hardware acceleration
             embedHtml += `<video id="${videoId}" src="${escapedSrc}" preload="auto" controls autoplay playsinline webkit-playsinline muted style="width:100%;height:100%;border-radius:20px;object-fit:contain;touch-action:manipulation;transform:translateZ(0);will-change:transform;" onloadeddata="document.getElementById('${loaderId}').style.display='none';" oncanplay="document.getElementById('${loaderId}').style.display='none';" onplaying="document.getElementById('${loaderId}').style.display='none';" onwaiting="document.getElementById('${loaderId}').style.display='flex';" onstalled="document.getElementById('${loaderId}').style.display='flex';"></video>`;
         } else {
-            embedHtml += `<iframe src="${escapedSrc}" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
+            embedHtml += `<iframe src="${escapedSrc}" referrerpolicy="no-referrer" style="width:100%;height:100%;border:0;border-radius:20px;transform:translateZ(0);will-change:transform;" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen onload="document.getElementById('${loaderId}').style.display='none';"></iframe>`;
         }
 
         container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; -webkit-overflow-scrolling: touch; transform: translateZ(0);">${embedHtml}</div>`;
 
         if (!this._applyMobileSecurity(container, rawInput)) {
-            container.innerHTML = `<div style="position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 20px; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; font-family: sans-serif;">Invalid or blocked stream URL</div>`;
+            container.innerHTML = errorHtml;
             return;
         }
 
-        // Attach hls.js if available for .m3u8 streams in non-native HLS browsers
         const videoEl = document.getElementById(videoId);
         if (videoEl && rawInput.includes('.m3u8')) {
-            this.MobileSection._attachHlsEngine(videoEl, rawInput, {
-                enableWorker: true,
-                lowLatencyMode: false,
-                maxBufferLength: 30,
-                maxMaxBufferLength: 60
-            });
+            this.MobileSection._attachHlsEngine(videoEl, rawInput, { enableWorker: true, lowLatencyMode: false, maxBufferLength: 30, maxMaxBufferLength: 60 });
         }
 
         this.MobileSection._bindLoaderLifecycle(container, videoEl, loaderId);
@@ -1026,6 +974,6 @@ const VideoPlayer = {
         this._applyMobileSmoothPlayback(videoEl, rawInput, loaderId);
         this._applyWebSmoothPlayback(videoEl, rawInput, loaderId);
         this.MobileSection._warmVideoSegmentCache(this, videoEl, rawInput);
-        this.MobileSection._bindEarlySegmentPrefetch(this, videoEl, rawInput, 120);
+        this.MobileSection._bindEarlySegmentPrefetch(this, videoEl, rawInput, 60);
     }
 };
